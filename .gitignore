@@ -1,0 +1,35 @@
+# Vendor runtime and generated distributions
+/Application/Runtime/
+/Releases/
+*.zip
+*.exe
+*.msi
+*.cab
+/Application/MANIFEST.json
+/Application/INSTALL-ID
+# Generated/local data, diagnostics and editor state
+__pycache__/
+*.py[cod]
+*.log
+*.jsonl
+*.evtx
+*.bak
+*.tmp
+PrinterDefaults.json
+PrinterDefaults.json.bak
+PrintLogs/
+Diagnostics/
+UninstallHelper/
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.pfx
+*.p12
+.venv/
+venv/
+.vscode/
+.idea/
+Thumbs.db
+Desktop.ini

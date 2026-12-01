@@ -1,0 +1,5 @@
+# Preserve final source/launcher bytes. Installer manifests are generated after staging.
+* -text
+*.png binary
+*.jpg binary
+*.ico binary

@@ -86,8 +86,10 @@ def save_settings(path, settings):
         atomic_bytes(local(str(path)+'.bak'), path.read_bytes())
     atomic_bytes(path, payload)
 
+LABEL_STOCKS={'Shipping Label':('4 x 6 in','Letter','A4','Printer default'),'QR Generator':('2 x 1 in','3.4 x 2.3 in','4 x 6 in','Printer default')}
+
 def load_settings(path):
-    result = {'order':list(CATEGORIES), 'printers':{c:'' for c in CATEGORIES}}
+    result = {'order':list(CATEGORIES), 'printers':{c:'' for c in CATEGORIES}, 'enabled':{c:True for c in CATEGORIES},'stocks':{'Shipping Label':'4 x 6 in','QR Generator':'2 x 1 in'}}
     path = local(path)
     if not path.exists():
         return result
@@ -107,7 +109,16 @@ def load_settings(path):
         values = dict(obj)
         values.setdefault('Student Device', values.get('Student Replacement',''))
         values.setdefault('Docu Cam', values.get('Serial / Location',''))
+    stocks=obj.get('stocks',{})
+    if isinstance(stocks,dict):
+        for category,allowed in LABEL_STOCKS.items():
+            value=stocks.get(category)
+            if isinstance(value,str) and value in allowed:result['stocks'][category]=value
     result['order'] = category_order(order)
+    enabled=obj.get('enabled',{})
+    if isinstance(enabled,dict):
+        result['enabled']={c:enabled.get(c,True) is not False for c in CATEGORIES}
+    if not any(result['enabled'].values()):result['enabled'][result['order'][0]]=True
     if not isinstance(values,dict):
         raise ValueError('Invalid printer settings.')
     for c in CATEGORIES:
@@ -116,12 +127,13 @@ def load_settings(path):
             result['printers'][c] = v  # Queue identifiers may name installed network queues.
     return result
 
-EVENTS = {'startup','startup_failed','settings_saved','settings_failed','print_submitted','print_failed','inventory_failed','install_begin','install_phase','install_failed','install_done','uninstall_begin','uninstall_done','diagnostic_export','runtime_checked'}
+EVENTS = {'startup','startup_failed','settings_saved','settings_failed','print_submitted','print_failed','inventory_failed','install_begin','install_phase','install_failed','install_done','uninstall_begin','uninstall_done','diagnostic_export','runtime_checked','print_debug','update_failed','automatic_restart_failed','cache_cleanup_failed'}
 
-def event(directory, code, phase=0, error=None):
+PRINT_METRICS={"stage","code","custom_attempt","rotated","expected_w","expected_h","actual_w","actual_h","copies","pages","devmode_bytes","using_saved","orientation","paper_id","dm_width","dm_length","dpi_x","dpi_y","os_error"}
+
+def event(directory, code, phase=0, error=None, metrics=None):
     """Never persist exception messages, source lines, machine/account names or input."""
-    if code not in EVENTS:
-        raise ValueError('Unknown diagnostic event.')
+    if code not in EVENTS:return False
     try:
         folder = local(directory); folder.mkdir(parents=True,exist_ok=True)
         now = datetime.now(timezone.utc)
@@ -133,6 +145,7 @@ def event(directory, code, phase=0, error=None):
         if target.exists() and target.stat().st_size > 256*1024:
             target.unlink()
         record = {'time':now.isoformat(),'version':VERSION,'event':code,'phase':int(phase)}
+        if metrics is not None:record['metrics']={k:v for k,v in metrics.items() if k in PRINT_METRICS and type(v) is int}
         if error is not None:
             record['error_type'] = 'InputError' if isinstance(error,ValueError) else 'OSError' if isinstance(error,OSError) else 'RuntimeError'
             record['os_error'] = int(getattr(error,'winerror',None) or getattr(error,'errno',None) or 0)
@@ -141,17 +154,31 @@ def event(directory, code, phase=0, error=None):
     except (OSError, ValueError):
         pass  # Diagnostics must not turn a successful print into a retry suggestion.
 
+def jsonl_tail(path,max_bytes=2*1024*1024,max_line=16384):
+    """Read a bounded tail; skip partial, oversized, invalid and non-object rows."""
+    path=local(path)
+    with path.open('rb') as stream:
+        size=stream.seek(0,2);start=max(0,size-max_bytes);stream.seek(start)
+        raw=stream.read(max_bytes)
+    if start:
+        split=raw.find(b'\n');raw=raw[split+1:] if split>=0 else b''
+    for line in raw.splitlines():
+        if not line or len(line)>max_line:continue
+        try:
+            value=json.loads(line)
+            if isinstance(value,dict):yield value
+        except (ValueError,TypeError,UnicodeError,RecursionError):continue
+
+
 def export_diagnostics(directory, target):
     records = []
-    for f in sorted(local(directory).glob('events-*.jsonl')):
-        for line in local(f).read_text(encoding='utf-8').splitlines():
-            try:
-                o=json.loads(line)
-                if o.get('event') not in EVENTS:
-                    continue
-                records.append({k:o[k] for k in ('time','version','event','phase','error_type','os_error') if k in o and isinstance(o[k],(str,int))})
-            except (ValueError,TypeError):
-                continue
+    for f in sorted(local(directory).glob('events-*.jsonl'))[-32:]:
+        for o in jsonl_tail(f):
+            if o.get('event') not in EVENTS:continue
+            record={k:o[k] for k in ('time','version','event','phase','error_type','os_error') if k in o and isinstance(o[k],(str,int))}
+            if isinstance(o.get('metrics'),dict):record['metrics']={k:v for k,v in o['metrics'].items() if k in PRINT_METRICS and type(v) is int}
+            records.append(record)
+            if len(records)>5000:del records[:len(records)-5000]
     # Reconstruct from safe, allowlisted fields; reject manually inserted strings.
     safe=[]
     for o in records:

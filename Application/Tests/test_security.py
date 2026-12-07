@@ -48,7 +48,7 @@ class Models(unittest.TestCase):
         self.assertEqual(address('Name: Student Alpha\nStreet: 123 Example Lane\nCity: Sample City\nState: FL\nZip: 00000'),'Student Alpha\n123 Example Lane\nSample City, FL 00000')
         with self.assertRaises(InputError):address('Name: Student Alpha\nCountry: A\nCountry: B')
     def test_category_migration(self):
-        self.assertEqual(category_order(['Visitor','Mailing Address','Student Device','Docu Cam'])[-1],'Shipping Label')
+        self.assertEqual(category_order(['Visitor','Mailing Address','Student Device','Docu Cam'])[-2:],['Shipping Label','QR Generator'])
         self.assertEqual(category_order([{},'Visitor','Mailing Address','Docu Cam']),category_order(None))
     def test_barcode_and_pixels(self):
         bars=barcode('DC000123');self.assertTrue(bars);self.assertTrue(all(x>=0 and x+w<=406 for x,w in bars))
@@ -139,7 +139,7 @@ class Persistence(unittest.TestCase):
             with self.assertRaises(LocalPathError):local(link/'secret')
     def test_legacy_settings_migrate(self):
         path=self.root/'PrinterDefaults.json';path.write_text(json.dumps({'Visitor':'Brother example','Student Device':'Zebra example','__CategoryOrder':[1,3,2,0]}))
-        settings=load_settings(path);self.assertEqual(settings['order'],['Mailing Address','Docu Cam','Student Device','Visitor','Shipping Label']);self.assertEqual(settings['printers']['Visitor'],'Brother example')
+        settings=load_settings(path);self.assertEqual(settings['order'],['Mailing Address','Docu Cam','Student Device','Visitor','Shipping Label','QR Generator']);self.assertEqual(settings['printers']['Visitor'],'Brother example')
         save_settings(path,settings);self.assertEqual(load_settings(path),settings);self.assertTrue(Path(str(path)+'.bak').is_file())
     def test_invalid_settings_do_not_execute(self):
         path=self.root/'settings.json';path.write_text('[]')

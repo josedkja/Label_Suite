@@ -151,10 +151,11 @@ class API:
             try:
                 head=C.string_at(pointer,40)
                 header,w,h,planes,bits,compression,total,xp,yp,used,important=struct.unpack('<IiiHHIIiiII',head)
-                if header<40 or header>124 or w<=0 or h==0 or w*abs(h)>MAX_PIXELS or bits not in (24,32) or planes!=1 or compression not in (0,3):
+                if header not in (40,52,56,108,124) or header>size or w<=0 or h==0 or w*abs(h)>MAX_PIXELS or bits not in (24,32) or planes!=1 or compression not in (0,3):
                     raise ValueError('Unsupported clipboard image. Save it as a local PNG and open that file.')
                 offset=header+(12 if compression==3 and header==40 else 0)
                 if used:offset+=used*4
+                if offset>size or compression==3 and size<52:raise ValueError('Truncated clipboard header or masks.')
                 if compression==3:
                     masks=struct.unpack('<III',C.string_at(pointer+40,12))
                     if masks!=(0xFF0000,0xFF00,0xFF):raise ValueError('Unsupported clipboard color masks.')
@@ -208,10 +209,10 @@ class Surface:
         brush=self.api.check(self.api.CreateSolidBrush(0))
         try:self.api.FillRect(self.dc,C.byref(RECT(x,y,x+w,y+h)),brush)
         finally:self.api.DeleteObject(brush)
-    def text(self,text,x,y,w,h,pixels=28,bold=False,align='center',wrap=False,smooth=True):
+    def text(self,text,x,y,w,h,pixels=28,bold=False,align='center',wrap=False,smooth=True,fit=True):
         if not text or len(text)>4000 or any(ord(c)<32 and c not in '\n\t' for c in text):raise ValueError('Label text is empty or too long.')
         flags=0x800 | (1 if align=='center' else 0) | (0x10 if wrap else 0x20)
-        for size in range(pixels,11,-1):
+        for size in (range(pixels,11,-1) if fit else (pixels,)):
             font=self.api.check(self.api.CreateFontW(-size,0,0,0,700 if bold else 400,0,0,0,1,0,0,4 if smooth else 3,0,'Arial'))
             old=self.api.SelectObject(self.dc,font)
             try:
@@ -258,8 +259,9 @@ def draw_pixels(api,dc,pixels,x,y,w,h):
     if result in (0,-1):raise WindowsError('Image rendering failed.')
 
 
-def scaled(api,pixels,maxw,maxh):
-    ratio=min(maxw/pixels.width,maxh/pixels.height,1)
+def scaled(api,pixels,maxw,maxh,upscale=False):
+    ratio=min(maxw/pixels.width,maxh/pixels.height)
+    if not upscale:ratio=min(ratio,1)
     if ratio==1:return pixels
     w=max(1,int(pixels.width*ratio));h=max(1,int(pixels.height*ratio))
     with Surface(api,w,h) as canvas:canvas.image(pixels,0,0,w,h);return canvas.pixels()
@@ -272,8 +274,36 @@ def print_fit(image_width,image_height,area_width,area_height,dpi_x,dpi_y):
     w=max(1,round(image_width*inches_per_pixel*dpi_x));h=max(1,round(image_height*inches_per_pixel*dpi_y))
     return ((area_width-w)//2,(area_height-h)//2,w,h)
 
+PRINT_STAGES={0:'Idle',1:'Check queue',2:'Open printer',3:'Load driver settings',4:'Validate driver settings',5:'Check paper dimensions',6:'Start print job',7:'Print pages',8:'Finish print job'}
+PRINT_REASONS={0:'No error recorded',1:'Printer queue is unavailable',2:'Invalid job',3:'Invalid driver settings size',4:'Driver settings could not be loaded',5:'Driver rejected settings',6:'Cannot create printer device context',7:'Driver returned invalid page dimensions',8:'Paper size does not match requested label',9:'Print submission failed or is uncertain',10:'Page printing failed or is uncertain',11:'Job completion failed or is uncertain',12:'Windows API failure'}
+
+def rotate_clockwise(image):
+    data=bytearray(len(image.bgra));w=image.width;h=image.height
+    for y in range(h):
+        for x in range(w):
+            src=(y*w+x)*4;dest=(x*h+h-1-y)*4
+            data[dest:dest+4]=image.bgra[src:src+4]
+    return Pixels(h,w,bytes(data),image.monochrome)
+
+def stock_match(actual,expected,tolerance=0.15):
+    if not expected:return 'direct'
+    if min(actual)<=0:return None
+    if all(abs(a-b)<=tolerance for a,b in zip(actual,expected)):return 'direct'
+    if all(abs(a-b)<=tolerance for a,b in zip(actual,reversed(expected))):return 'rotated'
+    return None
+
 class Printer:
-    def __init__(self,api):self.api=api;self.saved={};self.submission_started=False
+    def __init__(self,api):self.api=api;self.saved={};self.submission_started=False;self.debug={}
+    def failure(self,code):
+        self.debug['code']=code
+        return WindowsError(PRINT_REASONS[code]+'.')
+    def failure_text(self):
+        code=self.debug.get('code',12);stage=self.debug.get('stage',0)
+        text='Stage: '+PRINT_STAGES.get(stage,'Unknown')+'. '+PRINT_REASONS.get(code,'Windows API failure')+'.'
+        if self.debug.get('expected_w') and self.debug.get('actual_w'):
+            text+=' Expected %.2f x %.2f in; driver reports %.2f x %.2f in.' % tuple(self.debug[k]/100 for k in ('expected_w','expected_h','actual_w','actual_h'))
+        if self.debug.get('os_error'):text+=' Windows error '+str(self.debug['os_error'])+'.'
+        return text+' See Settings > Help & diagnostics > View print debug log.'
     def properties(self,name,owner=0):
         if name not in self.api.printers():raise ValueError('Select an installed printer.')
         handle=C.c_void_p();self.api.check(self.api.OpenPrinterW(name,C.byref(handle),None))
@@ -288,49 +318,75 @@ class Printer:
             if self.api.DocumentPropertiesW(owner,handle,name,buf,buf,14)==1:self.saved[name]=buf.raw
         finally:self.api.ClosePrinter(handle)
     def submit(self,name,images,copies,paper=None):
-        self.submission_started=False
-        if name not in self.api.printers():raise ValueError('The selected printer is not installed.')
-        if not 1<=copies<=100 or not images:raise ValueError('Invalid print job.')
-        handle=C.c_void_p();self.api.check(self.api.OpenPrinterW(name,C.byref(handle),None))
+        self.submission_started=False;self.debug={'stage':1,'code':0,'custom_attempt':0,'rotated':0}
+        dc=None;handle=C.c_void_p();opened=False;begun=False
         try:
+            if name not in self.api.printers():raise self.failure(1)
+            if not 1<=copies<=100 or not images:raise self.failure(2)
+            self.debug.update(copies=copies,pages=len(images))
+            if paper:self.debug.update(expected_w=round(paper[0]*100),expected_h=round(paper[1]*100))
+            self.debug['stage']=2
+            self.api.check(self.api.OpenPrinterW(name,C.byref(handle),None));opened=True
+            self.debug['stage']=3
             size=self.api.DocumentPropertiesW(None,handle,name,None,None,0)
-            if size<C.sizeof(DEVMODE) or size>4*1024*1024:raise WindowsError('Invalid printer driver settings.')
+            self.debug['devmode_bytes']=size
+            if size<C.sizeof(DEVMODE) or size>4*1024*1024:raise self.failure(3)
             buf=C.create_string_buffer(size)
-            if name in self.saved and len(self.saved[name])==size:buf.raw=self.saved[name]
-            elif self.api.DocumentPropertiesW(None,handle,name,buf,None,2)!=1:raise WindowsError('Cannot read printer settings.')
+            saved=self.saved.get(name);using_saved=bool(saved and len(saved)==size)
+            self.debug['using_saved']=int(using_saved)
+            if using_saved:buf.raw=saved
+            elif self.api.DocumentPropertiesW(None,handle,name,buf,None,2)!=1:raise self.failure(4)
+            # Keep the driver's stock ID, dimensions, orientation and private data.
+            # Actual DC dimensions decide whether custom stock is needed.
             mode=C.cast(buf,C.POINTER(DEVMODE)).contents
             mode.fields |= 0x100;mode.copies=1
-            if paper and name not in self.saved:
-                width,height=paper
-                mode.fields |= 1|2|4|8;mode.orientation=1;mode.paper=256;mode.width=round(width*254);mode.length=round(height*254)
-            if self.api.DocumentPropertiesW(None,handle,name,buf,buf,10)!=1:raise WindowsError('Printer rejected settings.')
-            mode=C.cast(buf,C.POINTER(DEVMODE)).contents
-            if paper and name not in self.saved and abs(mode.width-round(paper[0]*254))>30:
-                raise WindowsError('Driver did not accept the label stock. Use Print setup and verify paper.')
-            dc=self.api.check(self.api.CreateDCW('WINSPOOL',name,None,buf))
-        finally:self.api.ClosePrinter(handle)
-        begun=False
-        try:
-            if paper:
-                dpi_x=self.api.GetDeviceCaps(dc,88);dpi_y=self.api.GetDeviceCaps(dc,90)
-                physical_w=self.api.GetDeviceCaps(dc,110);physical_h=self.api.GetDeviceCaps(dc,111)
-                if dpi_x<=0 or dpi_y<=0 or abs(physical_w/dpi_x-paper[0])>0.15 or abs(physical_h/dpi_y-paper[1])>0.15:
-                    raise WindowsError('Driver paper size differs from the requested stock.')
+            match=None
+            for attempt in range(2):
+                self.debug['stage']=4
+                if self.api.DocumentPropertiesW(None,handle,name,buf,buf,10)!=1:raise self.failure(5)
+                mode=C.cast(buf,C.POINTER(DEVMODE)).contents
+                self.debug.update(orientation=int(mode.orientation),paper_id=int(mode.paper),dm_width=int(mode.width),dm_length=int(mode.length))
+                dc=self.api.CreateDCW('WINSPOOL',name,None,buf)
+                if not dc:raise self.failure(6)
+                self.debug['stage']=5
+                dx=self.api.GetDeviceCaps(dc,88);dy=self.api.GetDeviceCaps(dc,90)
+                pw=self.api.GetDeviceCaps(dc,110);ph=self.api.GetDeviceCaps(dc,111)
+                self.debug.update(dpi_x=dx,dpi_y=dy)
+                if min(dx,dy,pw,ph)<=0:raise self.failure(7)
+                actual=(pw/dx,ph/dy)
+                self.debug.update(actual_w=round(actual[0]*100),actual_h=round(actual[1]*100))
+                match=stock_match(actual,paper)
+                if match:break
+                if using_saved or attempt==1:raise self.failure(8)
+                self.api.DeleteDC(dc);dc=None
+                # Only request custom stock if the current driver stock truly differs.
+                self.debug['custom_attempt']=1
+                w,h=paper;mode.fields |= 1|2|4|8
+                mode.orientation=2 if w>h else 1;mode.paper=256
+                mode.width=round(min(w,h)*254);mode.length=round(max(w,h)*254)
+            self.debug['rotated']=int(match=='rotated')
+            output=(rotate_clockwise(image) for image in images) if match=='rotated' else images
+            self.api.ClosePrinter(handle);opened=False
             info=DOCINFO(C.sizeof(DOCINFO),'Label Suite',None,None,0)
-            self.submission_started=True
-            if self.api.StartDocW(dc,C.byref(info))<=0:raise WindowsError('Print submission failed or is uncertain.')
-            begun=True
-            for image in images:
+            self.debug['stage']=6;self.submission_started=True
+            if self.api.StartDocW(dc,C.byref(info))<=0:raise self.failure(9)
+            begun=True;self.debug['stage']=7
+            for image in output:
                 for _ in range(copies):
-                    if self.api.StartPage(dc)<=0:raise WindowsError('Cannot start print page.')
+                    if self.api.StartPage(dc)<=0:raise self.failure(10)
                     width=self.api.GetDeviceCaps(dc,8);height=self.api.GetDeviceCaps(dc,10)
-                    if width<=0 or height<=0:raise WindowsError('Invalid printable area.')
-                    dpi_x=self.api.GetDeviceCaps(dc,88);dpi_y=self.api.GetDeviceCaps(dc,90)
-                    x,y,w,h=print_fit(image.width,image.height,width,height,dpi_x,dpi_y)
+                    if min(width,height)<=0:raise self.failure(7)
+                    x,y,w,h=print_fit(image.width,image.height,width,height,dx,dy)
                     draw_pixels(self.api,dc,image,x,y,w,h)
-                    if self.api.EndPage(dc)<=0:raise WindowsError('Page submission is uncertain.')
-            if self.api.EndDoc(dc)<=0:raise WindowsError('Print submission is uncertain.')
+                    if self.api.EndPage(dc)<=0:raise self.failure(10)
+            self.debug['stage']=8
+            if self.api.EndDoc(dc)<=0:raise self.failure(11)
             begun=False
+        except Exception as exc:
+            if not self.debug.get('code'):self.debug['code']=12
+            self.debug['os_error']=int(getattr(exc,'winerror',None) or getattr(exc,'errno',None) or 0)
+            raise
         finally:
             if begun:self.api.AbortDoc(dc)
-            self.api.DeleteDC(dc)
+            if dc:self.api.DeleteDC(dc)
+            if opened:self.api.ClosePrinter(handle)

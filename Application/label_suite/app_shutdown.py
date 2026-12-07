@@ -24,7 +24,7 @@ class ClosingWindows:
         signatures=[(self.kernel,'OpenProcess',W.HANDLE,[W.DWORD,W.BOOL,W.DWORD]),(self.kernel,'QueryFullProcessImageNameW',W.BOOL,[W.HANDLE,W.DWORD,W.LPWSTR,C.POINTER(W.DWORD)]),(self.kernel,'CloseHandle',W.BOOL,[W.HANDLE]),(self.kernel,'WaitForSingleObject',W.DWORD,[W.HANDLE,W.DWORD]),(self.user,'GetWindowThreadProcessId',W.DWORD,[W.HWND,C.POINTER(W.DWORD)]),(self.user,'PostMessageW',W.BOOL,[W.HWND,W.UINT,W.WPARAM,W.LPARAM]),(self.user,'EnumWindows',W.BOOL,[self.callback_type,W.LPARAM])]
         for dll,name,result,args in signatures:
             fn=getattr(dll,name);fn.restype=result;fn.argtypes=args
-    def request(self):
+    def request(self,close=True):
         def visit(hwnd,unused):
             handle=None
             try:
@@ -36,7 +36,7 @@ class ClosingWindows:
                 if not self.kernel.QueryFullProcessImageNameW(handle,0,name,C.byref(size)):return True
                 if not installed_runtime(name.value,self.destination):return True
                 if pid.value not in self.handles:self.handles[pid.value]=handle;handle=None
-                if not self.user.PostMessageW(hwnd,0x10,0,0):self.error=True  # WM_CLOSE
+                if close and not self.user.PostMessageW(hwnd,0x10,0,0):self.error=True  # WM_CLOSE
             except Exception:
                 self.error=True
             finally:

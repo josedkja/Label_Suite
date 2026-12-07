@@ -1,0 +1,36 @@
+import sys
+from pathlib import Path
+import tempfile
+import unittest
+from types import SimpleNamespace
+from unittest.mock import Mock,patch
+sys.path.insert(0,str(Path(__file__).absolute().parents[1]))
+from label_suite.app import Suite
+from label_suite.security import load_settings
+
+class FirstSelection(unittest.TestCase):
+    def ui(self,folder,default=''):
+        return SimpleNamespace(current='Visitor',busy=False,queue_name=Mock(),installed=['Brother','Other'],settings={'order':['Visitor'],'printers':{'Visitor':default,'Docu Cam':'Zebra'},'enabled':{'Visitor':True}},settings_file=Path(folder)/'settings.json',logs=Path(folder)/'logs',update_preview=Mock(),status=Mock(),root=Mock())
+    def test_first_selection_persists_and_later_selection_does_not_replace(self):
+        with tempfile.TemporaryDirectory() as folder:
+            ui=self.ui(folder);ui.queue_name.get.return_value='Brother'
+            Suite.printer_selected(ui)
+            self.assertEqual(load_settings(ui.settings_file)['printers']['Visitor'],'Brother')
+            self.assertEqual(ui.settings['printers']['Docu Cam'],'Zebra')
+            ui.queue_name.get.return_value='Other';Suite.printer_selected(ui)
+            self.assertEqual(load_settings(ui.settings_file)['printers']['Visitor'],'Brother')
+    def test_missing_saved_queue_is_not_replaced(self):
+        with tempfile.TemporaryDirectory() as folder:
+            ui=self.ui(folder,'Offline queue');ui.queue_name.get.return_value='Brother'
+            Suite.printer_selected(ui)
+            self.assertFalse(ui.settings_file.exists());self.assertEqual(ui.settings['printers']['Visitor'],'Offline queue')
+    def test_failure_keeps_default_unset_and_warns(self):
+        with tempfile.TemporaryDirectory() as folder:
+            ui=self.ui(folder);ui.queue_name.get.return_value='Brother'
+            with patch('label_suite.app.save_settings',side_effect=OSError()),patch('label_suite.app.messagebox.showwarning') as warning:
+                Suite.printer_selected(ui)
+                self.assertEqual(ui.settings['printers']['Visitor'],'');warning.assert_called_once()
+    def test_uninstalled_selection_is_not_saved(self):
+        with tempfile.TemporaryDirectory() as folder:
+            ui=self.ui(folder);ui.queue_name.get.return_value='Unknown'
+            Suite.printer_selected(ui);self.assertFalse(ui.settings_file.exists())

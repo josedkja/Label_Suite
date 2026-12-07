@@ -49,3 +49,22 @@ def brother(api,kind,text,logo,today=None):
             if not 2<=len(lines)<=7:raise ValueError('Use two to seven address lines.')
             s.text('\n'.join(lines),71,83,878,525,58,False,align='left',wrap=True)
         return s.pixels()
+
+
+def family(api,text):
+    """Family heading followed by separated address lines on Brother mailing stock."""
+    lines=[value.strip() for value in text.splitlines() if value.strip()]
+    if not 3<=len(lines)<=4 or not lines[0].startswith('The ') or not lines[0].endswith(' Family'):raise ValueError('Review the family mailing label fields.')
+    with Surface(api,1020,690) as surface:
+        body_height=72*(len(lines)-1);top=(690-(100+26+body_height))//2
+        surface.text(lines[0],71,top,878,100,64,True,align='left',wrap=True)
+        surface.text('\n'.join(lines[1:]),71,top+126,878,body_height,58,False,align='left',wrap=True)
+        return surface.pixels()
+
+
+class ImageSequence:
+    """Sized/reiterable page source without storing a bitmap for every record."""
+    def __init__(self,values,renderer):self.values=tuple(values);self.renderer=renderer
+    def __len__(self):return len(self.values)
+    def __iter__(self):
+        for value in self.values:yield self.renderer(value)

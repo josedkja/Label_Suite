@@ -30,3 +30,22 @@ Launch only after local extraction. The BAT blocks UNC package roots and Python
 checks drive type before project module loading. As with any interpreter, Windows
 loads the interpreter/entry file before Python code runs; application checks do
 not sandbox the operating-system loader or arbitrary user-invoked launch paths.
+
+## QR Generator 3.0.10
+
+QR generation never connects to, opens or validates reachability of entered URLs.
+It uses a bounded local-only encoder. Only HTTP/HTTPS URLs without credentials
+are accepted; image export uses the existing local-path/reparse guards and atomic
+writes. URLs and generated PNG data are not written to diagnostic events or inventory.
+Clipboard history, explicit exports and Windows spool storage are separate boundaries.
+The original MIT encoder and license/provenance are retained. Independent decoding
+and parser/export/controller tests pass; physical Windows QR acceptance is pending.
+
+## 3.0.15 updater exception to offline policy
+
+Only explicit Settings update checks/downloads contact GitHub. The repository is
+fixed; HTTPS, host/redirect restrictions, size/SHA-256 verification, safe ZIP paths
+and exact manifests are required. No tokens or user/QR/label content are uploaded.
+Local file guards, per-user setup, print-spool privacy boundaries and numeric
+print-debug restrictions remain. No startup updater/service/elevation is added.
+See GITHUB-UPDATES.md for trust assumptions, recovery and test limits.

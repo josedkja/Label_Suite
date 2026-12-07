@@ -4,6 +4,7 @@ No downloads, pip, compilation, PowerShell, antivirus exclusions or credentials.
 Use a clean Windows x64 Python 3.14.10 runtime including Tcl/Tk.
 """
 import argparse
+import ast
 import hashlib
 import json
 import os
@@ -14,9 +15,9 @@ import sys
 import tempfile
 import zipfile
 
-VERSION='3.0.8'
-REQUIRED_RUNTIME=(3,14,10)
 ROOT=Path(__file__).absolute().parents[1]
+VERSION=next(ast.literal_eval(node.value) for node in ast.parse((ROOT/'label_suite/__init__.py').read_text()).body if isinstance(node,ast.Assign) and any(isinstance(target,ast.Name) and target.id=='VERSION' for target in node.targets))
+REQUIRED_RUNTIME=(3,14,10)
 
 def manifest(root):
     result={}
@@ -65,7 +66,7 @@ def build(runtime,output):
         readme=staging/'README.md'
         content=readme.read_text(encoding='utf-8')
         start=content.index('## Features implemented')
-        content='# Label Suite — Python 3.0.8\n\n**Complete offline Windows x64 bundle: Python 3.14.10 and Tcl/Tk are included.**\nExtract the entire ZIP to a local drive and run Label_Suite_Installer.cmd.\nTarget PCs do not need a separate Python installation. Windows native tests\nand physical printer acceptance remain required.\n\n'+content[start:]
+        content=f'# Label Suite — Python {VERSION}\n\n**Complete offline Windows x64 bundle: Python 3.14.10 and Tcl/Tk are included.**\nExtract the entire ZIP to a local drive and run Label_Suite_Installer.cmd.\nTarget PCs do not need a separate Python installation. Windows native tests\nand physical printer acceptance remain required.\n\n'+content[start:]
         readme.write_text(content,encoding='utf-8',newline='\n')
         manifest(staging)
         with zipfile.ZipFile(output,'w',zipfile.ZIP_DEFLATED,compresslevel=9) as z:
@@ -79,5 +80,5 @@ def build(runtime,output):
 if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--runtime',type=Path,default=Path(sys.base_prefix))
-    parser.add_argument('--output',type=Path,default=ROOT.parent/'Releases'/'Label-Suite-3.0.8-Full-Windows-x64.zip')
+    parser.add_argument('--output',type=Path,default=ROOT.parent/'Releases'/f'Label-Suite-{VERSION}-Full-Windows-x64.zip')
     args=parser.parse_args();build(args.runtime,args.output)

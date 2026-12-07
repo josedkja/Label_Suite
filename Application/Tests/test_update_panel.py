@@ -1,0 +1,33 @@
+from pathlib import Path
+import queue,sys,threading,unittest
+from types import SimpleNamespace
+from unittest.mock import Mock,MagicMock,patch
+sys.path.insert(0,str(Path(__file__).absolute().parents[1]))
+from label_suite.update_ui import UpdatePanel
+from label_suite import VERSION
+
+class PanelTests(unittest.TestCase):
+    def panel(self):
+        ui=SimpleNamespace(closed=False,busy=False,visible=False,release=None,package=None,cancel=threading.Event(),append=Mock(),bar=MagicMock(),worker=Mock(),apply=Mock(),suite=SimpleNamespace(busy=False,close=Mock()),events=queue.Queue(),parent=Mock(),poll_job=None,poll=Mock())
+        return ui
+    def test_open_checks_once_and_click_again_can_recheck(self):
+        ui=self.panel();UpdatePanel.on_open(ui);self.assertTrue(ui.visible);ui.worker.assert_called_once()
+        UpdatePanel.on_open(ui);self.assertEqual(ui.worker.call_count,1)
+        UpdatePanel.on_open(ui,force=True);self.assertEqual(ui.worker.call_count,2)
+        ui.busy=True;UpdatePanel.on_open(ui,force=True);self.assertEqual(ui.worker.call_count,2)
+    def test_up_to_date_disables_update(self):
+        ui=self.panel();ui.events.put(('checked',None));UpdatePanel.poll(ui)
+        ui.apply.configure.assert_called_with(state='disabled');self.assertIn(VERSION,ui.append.call_args.args[0]);self.assertIn('up to date',ui.append.call_args.args[0])
+    def test_new_release_enables_single_action(self):
+        ui=self.panel();release=SimpleNamespace(number='9.0.0');ui.events.put(('checked',release));UpdatePanel.poll(ui)
+        self.assertIs(ui.release,release);ui.apply.configure.assert_called_with(state='normal');self.assertIn('9.0.0',ui.append.call_args.args[0])
+    def test_check_failure_never_claims_up_to_date(self):
+        ui=self.panel();ui.events.put(('error','Network unavailable'));UpdatePanel.poll(ui)
+        self.assertEqual(ui.append.call_args.args[0],'Network unavailable');ui.apply.configure.assert_called_with(state='disabled')
+    def test_closed_panel_cancels_download_and_does_not_reopen(self):
+        ui=self.panel();event=SimpleNamespace(widget=ui.parent);UpdatePanel.destroyed(ui,event)
+        self.assertTrue(ui.closed);self.assertTrue(ui.cancel.is_set());ui.events.put(('launched',object()));UpdatePanel.poll(ui);ui.suite.close.assert_not_called()
+    def test_verified_package_handoff_finishes_before_closing(self):
+        ui=self.panel();ui.package=Path('package');ui.release=SimpleNamespace(number='9.0.0')
+        UpdatePanel.handoff(ui);self.assertEqual(ui.worker.call_args.args[1],'launched');ui.suite.close.assert_not_called()
+        ui.events.put(('launched',object()));UpdatePanel.poll(ui);ui.suite.close.assert_called_once();ui.parent.after.assert_not_called()

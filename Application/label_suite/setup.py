@@ -16,6 +16,7 @@ from .security import local, tree, known, data_path, atomic_bytes, event
 from .windows import API, Mutex
 from .deployment import deploy
 from .app_shutdown import ClosingWindows, ShutdownBlocked
+from .components import installed_components,checked_selection,stage_components,shortcut_entries
 
 KEY=r'Software\Microsoft\Windows\CurrentVersion\Uninstall\DKJALabelSuite'
 SETUP_LOCK=r'Local\DKJALabelSuite.Setup'
@@ -25,6 +26,18 @@ CLOSE_EVENT=r'Local\DKJALabelSuite.Close'
 
 class SetupNeedsAttention(ValueError):
     """Fixed, non-personal setup message safe to display in the activity log."""
+
+@contextmanager
+def setup_lock(api,notify=lambda text:None,seconds=60):
+    lock=Mutex(api,SETUP_LOCK);deadline=time.monotonic()+seconds;reported=False
+    try:
+        while not lock.acquire(0):
+            if not reported:notify('Waiting for another Label Suite setup or update to finish…');reported=True
+            if time.monotonic()>=deadline:raise SetupNeedsAttention('Another Label Suite installer or update is still running. Close other installer, update or removal windows, wait for them to finish, then retry. No application files were replaced.')
+            time.sleep(.25)
+        yield
+    finally:lock.close()
+
 
 @contextmanager
 def replacement_lock(api):
@@ -91,7 +104,7 @@ def shortcut(path, pythonw, script, icon):
         call(link,20,[W.LPCWSTR],[str(pythonw)])
         call(link,11,[W.LPCWSTR],['-I -B '+subprocess.list2cmdline([str(script)])])
         call(link,9,[W.LPCWSTR],[str(script.parent)])
-        call(link,7,[W.LPCWSTR],['Label Suite'])
+        call(link,7,[W.LPCWSTR],[path.stem])
         call(link,17,[W.LPCWSTR,C.c_int],[str(icon),0])
         call(link,15,[C.c_int],[1])
         call(link,0,[P,C.POINTER(P)],[guid('0000010b-0000-0000-c000-000000000046'),C.byref(persist)])
@@ -129,8 +142,12 @@ def registry_restore(snapshot):
             for name,value,kind in snapshot:winreg.SetValueEx(key,name,0,kind,value)
 
 
-def install(root, notify=lambda text:None, progress=lambda value:None):
+def install(root, notify=lambda text:None, progress=lambda value:None, components=None):
     root=local(root);api=API();destination=local(known('data')/'Programs'/'DKJA'/'Label Suite')
+    if components is None:
+        components=installed_components(destination)
+        if not any(components.values()):components={'suite':True,'publisher':False}
+    components=checked_selection(components)
     if root==destination:raise ValueError('Run installation from the extracted bundle, not the installed folder.')
     log=data_path('Diagnostics');stage=local(str(destination)+'.build-'+uuid.uuid4().hex)
     metadata={};old_registry=None;restore_ready=False;phase=0
@@ -147,7 +164,7 @@ def install(root, notify=lambda text:None, progress=lambda value:None):
             except OSError:failures.append('shortcut')
         if failures:raise OSError('Some metadata could not be restored. Program folder rollback still runs.')
     try:
-        with Mutex(api,SETUP_LOCK), ExitStack() as shutdown:
+        with setup_lock(api,notify), ExitStack() as shutdown:
             event(log,'install_begin');notify('Verifying local files and runtime…')
             phase=1;event(log,'install_phase',phase=phase);verify_package(root,lambda v:progress(v*20))
             phase=2;event(log,'install_phase',phase=phase);notify('Checking bundled Python and Tk runtime…');progress(22)
@@ -157,6 +174,12 @@ def install(root, notify=lambda text:None, progress=lambda value:None):
             if any(p.suffix.lower() in ('.ps1','.vbs') for p in root.rglob('*') if p.is_file()):raise ValueError('Legacy script files are not allowed in the Python package.')
             phase=6;event(log,'install_phase',phase=phase)
             shutdown.enter_context(closed_application(api,destination,notify))
+            if destination.exists():
+                from .updates import snapshot,UpdateError
+                try:snapshot(destination,notify)
+                except (UpdateError,ValueError,KeyError):
+                    notify('Existing files could not be verified for recovery. Repair continues; any earlier validated recovery copy is retained. Keep your offline installer.')
+
             phase=3;event(log,'install_phase',phase=phase);notify('Backing up shortcut and installation registration…');progress(25)
             folders=[]
             for kind in ('desktop','programs'):
@@ -167,7 +190,7 @@ def install(root, notify=lambda text:None, progress=lambda value:None):
                 except (OSError,ValueError):event(log,'install_phase',phase=10)
             paths=[]
             for f in folders:
-                paths.extend(local(f/n) for n in ('Label Suite.lnk','DKJA Label Suite.lnk','Uninstall Label Suite.lnk'))
+                paths.extend(local(f/n) for n in ('Label Suite.lnk','Label Suite Publisher.lnk','DKJA Label Suite.lnk','Uninstall Label Suite.lnk'))
             metadata={p:(p.read_bytes() if p.exists() else None) for p in paths}
             old_registry=registry_snapshot();restore_ready=True
             notify('Preparing the new version…')
@@ -181,6 +204,7 @@ def install(root, notify=lambda text:None, progress=lambda value:None):
                 progress(25+35*copied/max(total,1));return result
             notify('Copying application and private runtime…');shutil.copytree(root,stage,copy_function=copy_file)
             phase=5;event(log,'install_phase',phase=phase);notify('Verifying copied file checksums…');verify_package(stage,lambda v:progress(60+v*20))
+            notify('Applying the selected application components…');stage_components(stage,components);verify_package(stage)
             phase=7;event(log,'install_phase',phase=phase);progress(85)
             with nullcontext():  # App lock is already held by shutdown until setup finishes.
                 def apply():
@@ -190,7 +214,12 @@ def install(root, notify=lambda text:None, progress=lambda value:None):
                     atomic_bytes(destination/'INSTALL-ID',uuid.uuid4().hex.encode('ascii'))
                     pythonw=destination/'Runtime'/'pythonw.exe';icon=destination/'Media'/'DKJA-Label-Suite.ico'
                     for folder in folders:
-                        shortcut(folder/'Label Suite.lnk',pythonw,destination/'app.pyw',icon)
+                        desired=shortcut_entries(components)
+                        for name,entry in desired:shortcut(folder/name,pythonw,destination/entry,icon)
+                        for name in ('Label Suite.lnk','Label Suite Publisher.lnk'):
+                            if name not in {n for n,_ in desired}:
+                                old=local(folder/name)
+                                if old.exists():old.unlink()
                         if folder.name=='DKJA':shortcut(folder/'Uninstall Label Suite.lnk',pythonw,destination/'uninstall.pyw',icon)
                     command=subprocess.list2cmdline([str(pythonw),'-I','-B',str(destination/'uninstall.pyw')])
                     with winreg.CreateKey(winreg.HKEY_CURRENT_USER,KEY) as key:
@@ -225,9 +254,9 @@ def uninstall(root, confirm=True, notify=lambda text:None, progress=lambda value
     owner=None;api=API()
     if confirm:owner=tk.Tk();owner.withdraw()
     try:
-        if confirm and not messagebox.askyesno('Uninstall Label Suite','Remove Label Suite? Settings and operational print logs will be kept.',parent=owner):return
+        if confirm and not messagebox.askyesno('Uninstall Label Suite','Remove all installed Label Suite applications, including Publisher if installed? Settings, print logs and saved publishing credentials will be kept.',parent=owner):return
         notify('Preparing a separate removal runtime…');progress(10)
-        with Mutex(api,SETUP_LOCK):
+        with setup_lock(api,notify):
             tree(root)
             instance=local(root/'INSTALL-ID').read_text(encoding='ascii').strip()
             if len(instance)!=32:raise ValueError('Installation marker is missing or invalid.')
@@ -245,6 +274,12 @@ def uninstall(root, confirm=True, notify=lambda text:None, progress=lambda value
         if owner is not None:owner.destroy()
 
 
+def removal_command(cmd):
+    # /s removes the outer quote pair. The inner pair protects the single
+    # environment expansion, including spaces, &, parentheses and % in a path.
+    return subprocess.list2cmdline([str(local(cmd))])+' /d /s /v:off /q /c '+chr(34)*2+'%LS_HELPER_SCRIPT%'+chr(34)*2
+
+
 def cleanup(root,instance,helper):
     import tkinter as tk
     from tkinter import messagebox
@@ -254,7 +289,7 @@ def cleanup(root,instance,helper):
     def operation(notify,progress):
         try:
             if root!=local(known('data')/'Programs'/'DKJA'/'Label Suite'):raise ValueError('Unexpected cleanup target.')
-            with Mutex(api,SETUP_LOCK):
+            with setup_lock(api,notify):
                 if not root.exists() or local(root/'INSTALL-ID').read_text(encoding='ascii').strip()!=instance:
                     raise ValueError('Installation changed during removal handoff; no files removed.')
                 event(log,'uninstall_begin');progress(15)
@@ -272,7 +307,7 @@ def cleanup(root,instance,helper):
                         try:
                             folder=known(kind)
                             if kind=='programs':folder=local(folder/'DKJA')
-                            for name in ('Label Suite.lnk','DKJA Label Suite.lnk','Uninstall Label Suite.lnk'):
+                            for name in ('Label Suite.lnk','Label Suite Publisher.lnk','DKJA Label Suite.lnk','Uninstall Label Suite.lnk'):
                                 path=local(folder/name)
                                 if path.exists():path.unlink()
                         except (OSError,ValueError):event(log,'install_phase',phase=30)
@@ -288,7 +323,7 @@ def cleanup(root,instance,helper):
         script=local(helper/'remove-helper.cmd')
         text='@echo off\r\nsetlocal DisableDelayedExpansion\r\nfor /l %%I in (1,1,30) do (\r\n  "%LS_SYSTEM%\\timeout.exe" /t 1 /nobreak >nul\r\n  rmdir /s /q "%LS_HELPER_CACHE%" >nul 2>&1\r\n  if not exist "%LS_HELPER_CACHE%" exit /b 0\r\n)\r\n'
         atomic_bytes(script,text.encode('utf-8'))
-        env=dict(os.environ,LS_HELPER_CACHE=str(helper),LS_SYSTEM=str(api.system('cmd.exe').parent))
+        env=dict(os.environ,LS_HELPER_CACHE=str(helper),LS_HELPER_SCRIPT=str(script),LS_SYSTEM=str(api.system('cmd.exe').parent))
         startup=subprocess.STARTUPINFO();startup.dwFlags|=subprocess.STARTF_USESHOWWINDOW;startup.wShowWindow=0
-        subprocess.Popen([str(api.system('cmd.exe')),'/d','/q','/c',str(script)],env=env,startupinfo=startup,creationflags=subprocess.CREATE_NEW_CONSOLE,close_fds=True)
+        subprocess.Popen(removal_command(api.system('cmd.exe')),executable=str(api.system('cmd.exe')),env=env,startupinfo=startup,creationflags=subprocess.CREATE_NEW_CONSOLE,close_fds=True)
         api.shutdown()

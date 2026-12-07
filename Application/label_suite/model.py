@@ -150,7 +150,16 @@ def address(text):
     return '\n'.join(filter(None, [fields.get(k, '') for k in ('recipient','company','street1','street2')] + [locality, fields.get('country','')]))
 
 def category_order(values):
-    default = ['Student Device','Docu Cam','Visitor','Mailing Address','Shipping Label']
-    if not isinstance(values, list) or len(values) not in (4,5) or any(not isinstance(v,str) for v in values) or len(set(values)) != len(values) or any(v not in default for v in values):
+    from . import CATEGORIES
+    default = list(CATEGORIES)
+    if not isinstance(values, list) or not 4<=len(values)<=len(default) or any(not isinstance(v,str) for v in values) or len(set(values)) != len(values) or any(v not in default for v in values):
         return default
     return values + [v for v in default if v not in values]
+
+
+def visible_categories(settings):
+    """Preserve order and never allow a malformed saved file to hide every view."""
+    order=category_order(settings.get('order',[]))
+    enabled=settings.get('enabled',{})
+    if not isinstance(enabled,dict):enabled={}
+    return [name for name in order if enabled.get(name,True) is not False] or order[:1]

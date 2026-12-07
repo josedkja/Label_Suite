@@ -43,7 +43,9 @@ if __name__=='__main__':
         bootstrap()
         from label_suite.setup import cleanup
         if len(sys.argv)!=3:raise ValueError('Invalid helper invocation.')
-        cleanup(Path(sys.argv[1]),sys.argv[2],ROOT)
+        from label_suite.maintenance import cache_lease
+        with cache_lease(ROOT):
+            cleanup(Path(sys.argv[1]),sys.argv[2],ROOT)
     except Exception:
         show_error()
         raise SystemExit(1)

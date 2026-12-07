@@ -1,3 +1,3 @@
-"""Label Suite: local Python application; no network client or PowerShell."""
-VERSION = '3.0.8'
-CATEGORIES = ('Student Device', 'Docu Cam', 'Visitor', 'Mailing Address', 'Shipping Label')
+"""Label Suite: Python application; opt-in GitHub updater; no PowerShell."""
+VERSION = '3.0.29'
+CATEGORIES = ('Student Device', 'Docu Cam', 'Visitor', 'Mailing Address', 'Shipping Label', 'QR Generator')

@@ -9,12 +9,12 @@ import subprocess
 import sys
 import threading
 import tkinter as tk
-from tkinter import ttk, messagebox, simpledialog
+from tkinter import ttk, messagebox, simpledialog, filedialog
 from . import VERSION, CATEGORIES
-from .model import Student, InputError, identity, parse_student, address
-from .security import local, data_path, load_settings, save_settings, event, export_diagnostics, inventory_append
+from .model import Student, InputError, identity, parse_student, address, visible_categories
+from .security import local, data_path, load_settings, save_settings, event, export_diagnostics, inventory_append, atomic_bytes
 from .windows import API, Mutex, Printer, scaled
-from . import render
+from . import render, qr
 from .setup import SETUP_LOCK, APP_LOCK, CLOSE_EVENT
 
 BG='#f2f5f9';NAVY='#173d6f'
@@ -46,7 +46,6 @@ class Suite:
         self.brand_label=ttk.Label(header,image=self.brand,style='Card.TLabel');self.brand_label.grid(row=0,column=0,padx=(0,12))
         heading=ttk.Frame(header,style='White.TFrame');self.heading=heading;self.header=header;heading.grid(row=0,column=1,sticky='w')
         ttk.Label(heading,text=f'Label Suite  ·  {VERSION}',style='Brand.TLabel').pack(anchor='w')
-        ttk.Label(heading,text='Choose a label, review the preview, and print.',style='CardMuted.TLabel').pack(anchor='w',pady=(2,0))
         self.nav=ttk.Frame(header,style='White.TFrame');self.nav.grid(row=0,column=2,sticky='e',padx=(20,0))
         self.nav_buttons=[];self._nav_columns=0;self.nav.grid_anchor('e')
         header.bind('<Configure>',self.layout_navigation)
@@ -58,7 +57,7 @@ class Suite:
         self.left=ttk.Frame(self.body);self.left.grid(row=0,column=0,sticky='new',padx=(0,18))
         self.preview_card=ttk.Frame(self.body,style='Card.TFrame',padding=16);self.preview_card.grid(row=0,column=1,sticky='new')
         ttk.Label(self.preview_card,text='Label preview',style='CardTitle.TLabel').pack(anchor='w')
-        ttk.Label(self.preview_card,text='Review the label before printing.',style='CardMuted.TLabel').pack(anchor='w',pady=(3,12))
+        self.preview_intro=ttk.Label(self.preview_card,text='Review the label before printing.',style='CardMuted.TLabel');self.preview_intro.pack(anchor='w',pady=(3,12))
         self.preview_host=tk.Frame(self.preview_card,bg='#edf2f7',height=245,highlightthickness=1,highlightbackground='#d7e0eb',borderwidth=0)
         self.preview_host.pack(fill='x');self.preview_host.pack_propagate(False)
         self.preview_label=ttk.Label(self.preview_host,text='Your label will appear here',style='Preview.TLabel',anchor='center')
@@ -71,7 +70,7 @@ class Suite:
         bar=ttk.Frame(root,style='Card.TFrame',padding=(20,10));bar.grid(row=4,column=0,sticky='ew');bar.columnconfigure(0,weight=1)
         ttk.Label(bar,text='Windows printer',style='CardMuted.TLabel').grid(row=0,column=0,sticky='w',pady=(0,5))
         self.queue_name=tk.StringVar();self.queue_box=ttk.Combobox(bar,textvariable=self.queue_name,values=self.installed,state='readonly',width=30)
-        self.queue_box.grid(row=1,column=0,sticky='ew',padx=(0,8));self.queue_box.bind('<<ComboboxSelected>>',lambda e:self.update_preview())
+        self.queue_box.grid(row=1,column=0,sticky='ew',padx=(0,8));self.queue_box.bind('<<ComboboxSelected>>',self.printer_selected)
         ttk.Button(bar,text='Refresh',command=self.refresh).grid(row=1,column=1,padx=(0,8))
         ttk.Button(bar,text='Print setup',command=self.properties).grid(row=1,column=2,padx=(0,14))
         self.copies_caption=ttk.Label(bar,text='Copies',style='CardMuted.TLabel');self.copies_caption.grid(row=0,column=3,sticky='w',pady=(0,5))
@@ -84,13 +83,19 @@ class Suite:
         ttk.Button(footer,text='⚙  Settings',command=self.open_settings).grid(row=0,column=2,sticky='e',padx=(12,0))
         root.bind_all('<MouseWheel>',self.mousewheel,add='+')
         self.views={};self.student_fields={k:tk.StringVar() for k in ('name','email','old_serial','old_tag','serial','tag')};self.incident=tk.StringVar(value='Broken')
-        self.student_editor();self.docu_editor();self.visitor_editor();self.address_editor();self.shipping_editor()
-        self.rebuild_navigation();self.select(self.settings['order'][0])
+        self.student_editor();self.docu_editor();self.visitor_editor();self.address_editor();self.shipping_editor();self.qr_editor()
+        self.rebuild_navigation();self.select(visible_categories(self.settings)[0])
         root.protocol('WM_DELETE_WINDOW',self.close)
         root.bind_all('<Control-v>',self.paste_key,add='+')
         root.report_callback_exception=self.callback_error
         root.after(200,self.poll)
         event(self.logs,'startup')
+        root.after(5000,self.clean_caches)
+
+    def clean_caches(self):
+        self.root.after(15*60*1000,self.clean_caches)
+        from .maintenance import maintain
+        threading.Thread(target=maintain,daemon=False).start()
 
     def callback_error(self,kind,value,tb):
         event(self.logs,'startup_failed',error=value)
@@ -107,6 +112,10 @@ class Suite:
         style.map('Primary.TButton',background=[('disabled','#e7edf5'),('active','#254f84'),('!disabled',NAVY)],foreground=[('disabled','#8d9bac'),('!disabled','white')])
         style.configure('Nav.TButton',padding=(10,10),font=('Segoe UI',10,'bold'),borderwidth=1,relief='solid',bordercolor='#cbd5e1',lightcolor='#cbd5e1',darkcolor='#cbd5e1')
         style.map('Nav.TButton',background=[('selected',NAVY),('active','#eaf1fa'),('!selected','white')],foreground=[('selected','white'),('!selected',NAVY)],bordercolor=[('selected','#bac9da'),('active','#bac9da'),('!selected','#cbd5e1')],lightcolor=[('selected','#bac9da'),('active','#bac9da'),('!selected','#cbd5e1')],darkcolor=[('selected','#bac9da'),('active','#bac9da'),('!selected','#cbd5e1')])
+        style.configure('Mode.TButton',font=('Segoe UI',10,'bold'),padding=(14,9),background='white',foreground=NAVY,borderwidth=1,relief='solid',bordercolor='#cbd5e1')
+        style.map('Mode.TButton',background=[('active','#f6faf7'),('!disabled','white')],foreground=[('selected','#22804a'),('!selected',NAVY)],bordercolor=[('selected','#22804a'),('!selected','#cbd5e1')],lightcolor=[('selected','#22804a'),('!selected','#cbd5e1')],darkcolor=[('selected','#22804a'),('!selected','#cbd5e1')])
+        style.configure('Pages.TNotebook',borderwidth=0,tabmargins=0)
+        style.layout('Pages.TNotebook.Tab',[])
         style.configure('TEntry',padding=(8,6),fieldbackground='white',foreground='#233247',bordercolor='#ccd7e3',lightcolor='white',darkcolor='#ccd7e3',borderwidth=1)
         style.map('TEntry',bordercolor=[('focus','#477bb8')])
         style.configure('TCombobox',padding=(7,5),fieldbackground='white',background='white',bordercolor='#ccd7e3',arrowsize=14)
@@ -156,7 +165,7 @@ class Suite:
         self.update_scroll_region()
 
     def mousewheel(self,event):
-        if event.widget.winfo_toplevel()!=self.root or isinstance(event.widget,(tk.Text,ttk.Combobox,ttk.Spinbox)):return
+        if event.widget.winfo_toplevel()!=self.root or isinstance(event.widget,(tk.Text,ttk.Combobox,ttk.Spinbox,ttk.Treeview)):return
         if self.current=='Student Device':return
         if event.delta:self.canvas.yview_scroll(-max(1,abs(event.delta)//120)*3 if event.delta>0 else max(1,abs(event.delta)//120)*3,'units')
 
@@ -192,7 +201,14 @@ class Suite:
         for key,label in [('name','Name'),('email','Email')]:
             self.student_entries[key]=self.field(edit,label,self.student_fields[key],identity_field=True)
         radios=ttk.Frame(edit,style='White.TFrame');radios.pack(fill='x',pady=(7,3))
-        for value in ('Broken','Missing'):ttk.Radiobutton(radios,text=value+' device',style='Card.TRadiobutton',variable=self.incident,value=value,command=self.student_changed).pack(side='left',padx=(0,20))
+        incident_buttons=[]
+        def set_incident(value):
+            if not self.busy:self.incident.set(value);self.student_changed()
+        def update_incident_buttons(*args):
+            for value,button in incident_buttons:button.state(['selected' if self.incident.get()==value else '!selected'])
+        for value in ('Broken','Missing'):
+            button=ttk.Button(radios,text=value+' device',style='Mode.TButton',command=lambda choice=value:set_incident(choice));button.pack(side='left',padx=(0,8));incident_buttons.append((value,button))
+        self.incident.trace_add('write',update_incident_buttons);update_incident_buttons()
         self.student_pair(edit,('old_serial','Original SN'),('old_tag','Original TAG'))
         ttk.Label(edit,text='Replacement device',style='CardTitle.TLabel').pack(anchor='w',pady=(9,3))
         self.student_pair(edit,('serial','SN'),('tag','TAG'))
@@ -323,14 +339,29 @@ class Suite:
         self.visitor_rows=[];self.visitor_selected=0;self.add_visitor();self.update_preview()
 
     def address_editor(self):
-        f=self.new_view('Mailing Address');paste=self.card(f,'Paste one complete address')
+        f=ttk.Frame(self.left);self.views['Mailing Address']=f
+        heading=ttk.Frame(f);heading.pack(fill='x',pady=(0,12))
+        ttk.Label(heading,text='Mailing Address',style='PageTitle.TLabel').pack(side='left')
+        modes=ttk.Frame(heading);modes.pack(side='right')
+        notebook=ttk.Notebook(f,style='Pages.TNotebook');notebook.pack(fill='both',expand=True)
+        single=ttk.Frame(notebook);batch=ttk.Frame(notebook);notebook.add(single,text='Single label');notebook.add(batch,text='Import / batch')
+        paste=self.card(single,'Paste one complete address')
         self.address_raw=self.text_editor(paste,4)
-        label=self.card(f,'Label text — editable')
+        label=self.card(single,'Label text — editable')
         self.address_text=self.text_editor(label,5)
         self.address_problem=''
         self.address_raw.bind('<<Modified>>',self.address_paste);self.address_text.bind('<<Modified>>',self.address_edit)
         ttk.Button(label,text='Clear address',command=self.clear_address).pack(anchor='e',pady=(10,0))
-        ttk.Label(label,text='Use two to seven address lines. No logo or date is added.',style='CardMuted.TLabel',wraplength=440).pack(anchor='w',pady=(8,0))
+        from .mail_batch_ui import MailingBatch
+        self.mailing_batch=MailingBatch(self,batch,notebook)
+        mode_buttons=[]
+        def select_mode(page):
+            if not self.busy:notebook.select(page)
+        def refresh_modes(event=None):
+            for page,button in mode_buttons:button.state(['selected' if notebook.select()==str(page) else '!selected'])
+        for page,text in ((single,'Single label'),(batch,'Import / batch')):
+            button=ttk.Button(modes,text=text,style='Mode.TButton',command=lambda target=page:select_mode(target));button.pack(side='left',padx=(6,0));mode_buttons.append((page,button))
+        notebook.bind('<<NotebookTabChanged>>',refresh_modes,add='+');refresh_modes()
 
     def address_paste(self,e=None):
         if not self.address_raw.edit_modified():return
@@ -355,9 +386,29 @@ class Suite:
         edits=ttk.Frame(card,style='White.TFrame');edits.pack(fill='x',pady=(10,14))
         ttk.Button(edits,text='Rotate 90°',command=self.rotate_shipping).pack(side='left',padx=(0,8))
         ttk.Button(edits,text='Clear image',command=self.clear_shipping).pack(side='left')
-        ttk.Label(card,text='Paper size',style='Card.TLabel').pack(anchor='w',pady=(4,5));self.paper=tk.StringVar(value='4 x 6 in')
+        ttk.Label(card,text='Paper size',style='Card.TLabel').pack(anchor='w',pady=(4,5));self.paper=tk.StringVar(value=self.settings.get('stocks',{}).get('Shipping Label','4 x 6 in'))
         paper=ttk.Combobox(card,textvariable=self.paper,values=['4 x 6 in','Letter','A4','Printer default'],state='readonly',width=24);paper.pack(anchor='w');paper.bind('<<ComboboxSelected>>',lambda e:self.update_stock_hint())
+        self.paper.trace_add('write',lambda *args:self.remember_stock('Shipping Label',self.paper.get()))
         ttk.Label(card,text='The image fits the printable area without cropping. Postage must already be on the label.',style='CardMuted.TLabel',wraplength=440).pack(anchor='w',pady=(14,0))
+
+    def remember_stock(self,category,value):
+        from .security import LABEL_STOCKS
+        if value not in LABEL_STOCKS.get(category,()):return
+        if self.settings.get('stocks',{}).get(category)==value:return
+        next_settings={**self.settings,'stocks':{**self.settings.get('stocks',{}),category:value}}
+        try:save_settings(self.settings_file,next_settings)
+        except (OSError,ValueError) as exc:
+            event(self.logs,'settings_failed',error=exc)
+            messagebox.showwarning('Label size','Selected for this session, but the label size could not be saved.',parent=self.root);return
+        self.settings=next_settings;event(self.logs,'settings_saved')
+
+    def qr_editor(self):
+        from .qr_layout_ui import InlineQR
+        f=self.new_view('QR Generator')
+        self.inline_qr=InlineQR(self,f);self.qr_paper=self.inline_qr.stock
+
+    def qr_preview(self):
+        self.inline_qr.draw()
 
     def paste_key(self,event):
         if self.current=='Shipping Label' and event.widget.winfo_toplevel()==self.root:
@@ -395,7 +446,7 @@ class Suite:
     def rebuild_navigation(self):
         for widget in self.nav.winfo_children():widget.destroy()
         self.nav_buttons=[];self._nav_columns=0
-        for category in self.settings['order']:
+        for category in visible_categories(self.settings):
             button=ttk.Button(self.nav,text=category,style='Nav.TButton',command=lambda name=category:self.select(name))
             button.state(['selected' if category==self.current else '!selected'])
             self.nav_buttons.append(button)
@@ -404,6 +455,8 @@ class Suite:
 
     def select(self,name):
         if self.busy:return
+        visible=visible_categories(self.settings)
+        if name not in visible:name=visible[0]
         try:self.category_copies[self.current]=self.copies.get()
         except tk.TclError:pass
         self.current=name
@@ -413,14 +466,31 @@ class Suite:
         self.copies.set(self.category_copies[name])
         for button in self.nav_buttons:button.state(['selected' if button.cget('text')==name else '!selected'])
         self.copies_caption.configure(text='Copies each' if name=='Visitor' else 'Copies')
-        self.preview_host.configure(height=330 if name=='Shipping Label' else 245)
+        self.preview_host.configure(height=300 if name=='QR Generator' else 330 if name=='Shipping Label' else 245)
+        self.inline_qr.show(name=='QR Generator')
         self.update_stock_hint();self.canvas.yview_moveto(0);self.update_preview()
         self.root.after_idle(self.workspace_resize)
+
+    def printer_selected(self,event_arg=None):
+        category=self.current;selected=self.queue_name.get()
+        if self.busy:return
+        self.update_preview()
+        if selected not in self.installed or self.settings['printers'].get(category):return
+        # Persist a separate copy so a failed write cannot claim a saved default.
+        next_settings={**self.settings,'printers':{**self.settings['printers'],category:selected}}
+        try:save_settings(self.settings_file,next_settings)
+        except (OSError,ValueError) as exc:
+            event(self.logs,'settings_failed',error=exc)
+            messagebox.showwarning('Printer default','Printer selected for this session, but its default could not be saved. Try Settings > Save settings.',parent=self.root)
+            return
+        self.settings=next_settings;event(self.logs,'settings_saved')
+        self.status.configure(text='Default printer saved for '+category+'. Change it in Settings.')
 
     def refresh(self):
         try:self.installed=self.api.printers();self.queue_box.configure(values=self.installed)
         except OSError:messagebox.showerror('Printers','Windows could not enumerate installed printer queues.',parent=self.root)
-        if self.queue_name.get() not in self.installed:self.queue_name.set('')
+        if self.queue_name.get() not in self.installed:
+            default=self.settings['printers'].get(self.current,'');self.queue_name.set(default if default in self.installed else '')
         self.update_preview()
 
     def properties(self):
@@ -440,13 +510,17 @@ class Suite:
             names=[v for v in values if v] if all_visitors else [values[min(self.visitor_selected,len(values)-1)] or next(v for v in values if v)]
             return [render.brother(self.api,c,n,self.logo) for n in names]
         if c=='Mailing Address':
+            if self.mailing_batch.active():return [render.family(self.api,self.mailing_batch.preview_text())]
             if self.address_problem:raise InputError(self.address_problem)
             return [render.brother(self.api,c,self.address_text.get('1.0','end-1c'),self.logo)]
+        if c=='QR Generator':
+            return [self.inline_qr.image()]
         if not self.shipping:raise InputError('Paste a shipping screenshot.')
         return [self.shipping]
 
     def update_stock_hint(self):
         text='2 × 1 in  ·  203 dpi' if self.current in ('Student Device','Docu Cam') else '3.4 × 2.3 in  ·  300 dpi' if self.current in ('Visitor','Mailing Address') else self.paper.get()
+        if self.current=='QR Generator':text=self.qr_paper.get()
         self.stock_hint.configure(text=text)
 
     def required_issues(self):
@@ -468,6 +542,7 @@ class Suite:
             if self.serial.get().strip():
                 try:render.barcode(self.serial.get().strip())
                 except ValueError as exc:issues.append(str(exc))
+        elif self.current=='Mailing Address' and self.mailing_batch.active():issues.extend(self.mailing_batch.issues())
         else:
             try:self.make_images()
             except ValueError as exc:issues.append(str(exc))
@@ -486,20 +561,66 @@ class Suite:
 
     def update_preview(self):
         if self.busy:return
+        if self.current=='QR Generator':self.qr_preview();self.offer_printer_selection();return
         try:
             self.preview=self.make_images()[0];self.display_preview()
             available=self.queue_name.get() in self.installed
             self.status.configure(text='Ready to print.' if available else 'Preview ready. Choose an installed printer below.')
             self.preview_message.configure(text='Review the name and replacement device before printing.' if self.current=='Student Device' else 'Preview ready. Check the selected printer and paper.')
             self.print_button.configure(state='normal' if available else 'disabled')
+            if self.current=='Mailing Address' and self.mailing_batch.active():
+                issues=self.mailing_batch.issues();count=sum(r.include for r in self.mailing_batch.records)
+                self.preview_message.configure(text=' '.join(issues) if issues else f'{count} mailing labels included. Use Previous/Next to review; Print sends the entire included batch.')
+                if issues:self.print_button.configure(state='disabled');self.status.configure(text='Correct or exclude incomplete batch rows before printing.')
         except (ValueError,OSError) as error:
             self.preview=None;self.photo=None;self.preview_label.configure(image='',text='Your label will appear here')
             self.preview_message.configure(text=str(error) if isinstance(error,ValueError) else 'The label could not be rendered.')
             issues=self.required_issues()
             self.preview_message.configure(text='Please review:\n'+'\n'.join('• '+v for v in issues) if issues else self.preview_message.cget('text'))
             self.status.configure(text='Missing or invalid information. See the preview checklist or select Check required info.');self.print_button.configure(state='disabled')
+            if self.current=='Mailing Address' and self.mailing_batch.active() and self.mailing_batch.records and not self.mailing_batch.records[self.mailing_batch.selected].include:
+                issues=self.mailing_batch.issues();available=self.queue_name.get() in self.installed
+                self.preview_message.configure(text='This row is excluded. '+(' '.join(issues) if issues else 'The included labels are ready to print.'))
+                self.print_button.configure(state='normal' if available and not issues else 'disabled')
+                self.status.configure(text='Excluded row selected. Review or print the included labels.')
+
+        self.offer_printer_selection()
+
+    def offer_printer_selection(self):
+        if self.queue_name.get() in self.installed:
+            self.print_button.configure(text='Print labels');return
+        issues=[issue for issue in self.required_issues() if issue!='Select an installed Windows printer.']
+        if not issues:
+            self.print_button.configure(text='Select printer…',state='normal')
+            self.preview_message.configure(text='Select a Windows printer to continue. Click Select printer… below to open the printer picker.')
+            self.status.configure(text='Label ready. Select a printer before printing.')
+        else:self.print_button.configure(text='Print labels',state='disabled')
+
+    def choose_printer(self):
+        if self.busy:return
+        dialog=tk.Toplevel(self.root);dialog.title('Select a printer');dialog.geometry('650x260');dialog.transient(self.root);dialog.grab_set()
+        body=ttk.Frame(dialog,padding=18);body.pack(fill='both',expand=True)
+        ttk.Label(body,text='Choose an installed Windows printer',font=('Segoe UI',13,'bold')).pack(anchor='w')
+        selected=tk.StringVar();info=tk.StringVar();box=ttk.Combobox(body,textvariable=selected,state='readonly',width=60);box.pack(fill='x',pady=14)
+        ttk.Label(body,textvariable=info,wraplength=600).pack(anchor='w')
+        actions=ttk.Frame(body);actions.pack(fill='x',pady=15)
+        def refresh():
+            try:self.installed=self.api.printers();self.queue_box.configure(values=self.installed)
+            except OSError:info.set('Windows could not list printers. Check Windows printer settings and retry.');return
+            box.configure(values=self.installed)
+            default=self.settings['printers'].get(self.current,'')
+            if selected.get() not in self.installed:selected.set(default if default in self.installed else '')
+            info.set('Choose a printer, then select Use printer. Nothing prints until you press Print labels.' if self.installed else 'No installed printer queues were found. Install your printer in Windows, then click Refresh.')
+        def apply():
+            if selected.get() not in self.installed:info.set('Select an available printer first.');return
+            self.queue_name.set(selected.get());self.printer_selected();dialog.destroy()
+        ttk.Button(actions,text='Refresh',command=refresh).pack(side='left');ttk.Button(actions,text='Use printer',command=apply).pack(side='right');ttk.Button(actions,text='Cancel',command=dialog.destroy).pack(side='right',padx=8)
+        refresh()
 
     def display_preview(self):
+        if self.current=='QR Generator':
+            if hasattr(self,'inline_qr'):self.inline_qr.draw()
+            return
         if not self.preview:return
         try:
             w=max(100,min(650,self.preview_label.winfo_width()-16));h=max(80,self.preview_host.winfo_height()-40)
@@ -508,32 +629,54 @@ class Suite:
 
     def print_labels(self):
         if self.busy:return
+        if self.queue_name.get() not in self.installed:self.choose_printer();return
         if self.required_issues():self.check_required();return
         try:
             count=self.copies.get();name=self.queue_name.get()
             if name not in self.api.printers():raise InputError('Choose an available installed printer.')
             if not 1<=count<=100:raise InputError('Choose 1 to 100 copies.')
-            images=self.make_images(all_visitors=True);category=self.current
+            category=self.current;batch_texts=();batch_rows=()
+            if category=='Mailing Address' and self.mailing_batch.active():
+                batch_texts=self.mailing_batch.texts();batch_rows=tuple(r.row for r in self.mailing_batch.records if r.include)
+                if not messagebox.askyesno('Print mailing batch',f'Print {len(batch_texts)} mailing labels, {count} copies each ({len(batch_texts)*count} labels total)? Review the printer and roll before continuing.',parent=self.root):return
+                images=None
+            else:images=self.make_images(all_visitors=True)
             paper=(2,1) if category in ('Student Device','Docu Cam') else (3.4,2.3) if category in ('Visitor','Mailing Address') else {'4 x 6 in':(4,6),'Letter':(8.5,11),'A4':(8.27,11.69),'Printer default':None}[self.paper.get()]
+            if category=='QR Generator':paper=qr.STOCKS[self.qr_paper.get()][0]
             inventory=None
             if category=='Docu Cam':
                 path=data_path('PrintLogs/DocuCam.jsonl');path.parent.mkdir(parents=True,exist_ok=True)
                 with local(path).open('a',encoding='utf-8'):pass
                 inventory=(path,self.serial.get().strip(),self.location.get().strip(),count,name)
-            self.busy=True;self.print_button.configure(state='disabled');self.status.configure(text='Submitting to Windows. Do not retry until the queue/output is checked.')
+            self.busy=True;self.mailing_batch.set_busy(True);self.print_button.configure(state='disabled');self.status.configure(text='Submitting to Windows. Do not retry until the queue/output is checked.')
             def work():
                 try:
-                    self.printer.submit(name,images,count,paper)
+                    job_images=images
+                    if batch_texts:
+                        self.printer.submission_started=False;self.printer.debug={}
+                        # Preflight every layout without retaining all bitmaps in memory.
+                        for row,text in zip(batch_rows,batch_texts):
+                            try:render.family(self.api,text)
+                            except (ValueError,OSError) as exc:
+                                event(self.logs,'print_failed',error=exc);self.results.put(('not_sent',f'Source row {row} could not fit or render. Edit or exclude it, then retry.'));return
+                        job_images=render.ImageSequence(batch_texts,lambda text:render.family(self.api,text))
+                    self.printer.submit(name,job_images,count,paper)
                     log_failed=False
                     if inventory:
                         try:inventory_append(*inventory)
                         except (OSError,ValueError) as e:log_failed=True;event(self.logs,'inventory_failed',error=e)
+                    event(self.logs,'print_debug',metrics=self.printer.debug)
                     event(self.logs,'print_submitted');self.results.put(('printed',log_failed))
-                except Exception as e:event(self.logs,'print_failed',error=e);self.results.put(('failed' if self.printer.submission_started else 'not_sent',None))
+                except Exception as e:
+                    event(self.logs,'print_debug',metrics=self.printer.debug)
+                    event(self.logs,'print_failed',error=e)
+                    self.results.put(('failed' if self.printer.submission_started else 'not_sent',self.printer.failure_text()))
             threading.Thread(target=work,daemon=False).start()
         except (ValueError,OSError,tk.TclError) as e:messagebox.showwarning('Print labels',str(e) if isinstance(e,ValueError) else 'Print preflight failed. No label was submitted.',parent=self.root)
 
     def poll(self):
+        self.mailing_batch.poll()
+        self.inline_qr.poll()
         if self.today!=date.today() and not self.busy:
             self.today=date.today()
             if self.current=='Visitor':self.update_preview()
@@ -541,14 +684,16 @@ class Suite:
         try:
             result,value=self.results.get_nowait();self.busy=False;self.update_preview()
             if result=='printed':self.status.configure(text='Submitted. Inputs retained. Check physical output.' if not value else 'Job submitted, but inventory logging failed. Do not reprint to fix the log.')
-            elif result=='not_sent':self.status.configure(text='Print preflight failed; no job was submitted. Check printer properties and paper stock.');messagebox.showerror('Print labels',self.status.cget('text'),parent=self.root)
-            else:self.status.configure(text='Submission failed or is uncertain. Check the queue and output before retrying.');messagebox.showerror('Print labels',self.status.cget('text'),parent=self.root)
+            elif result=='not_sent':self.status.configure(text='No job was submitted. '+str(value or 'Check Print setup.'));messagebox.showerror('Print labels',self.status.cget('text'),parent=self.root)
+            else:self.status.configure(text='Submission failed or is uncertain. Check the queue/output before retrying. '+str(value or ''));messagebox.showerror('Print labels',self.status.cget('text'),parent=self.root)
         except queue.Empty:pass
+        self.mailing_batch.set_busy(self.busy)
         if self.pending_close and not self.busy:self.close();return
         self.root.after(200,self.poll)
 
     def close(self):
         if self.busy:self.pending_close=True;self.status.configure(text='Waiting for the current print submission before closing.');return
+        if hasattr(self,'update_cancel'):self.update_cancel.set()
         self.api.CloseHandle(self.close_event);self.close_event=None;self.root.destroy()
 
     def show_inventory(self):
@@ -560,31 +705,85 @@ class Suite:
         if path.exists():
             # Bounded tail without loading an unbounded inventory file into memory.
             from collections import deque
-            with path.open(encoding='utf-8') as f:lines=deque(f,maxlen=1000)
-            for line in lines:
-                try:o=json.loads(line);view.insert('', 'end',values=[o.get(c,'') for c in columns])
+            from .security import jsonl_tail
+            for o in deque(jsonl_tail(path),maxlen=1000):
+                try:view.insert('', 'end',values=[o.get(c,'') for c in columns])
                 except (ValueError,TypeError):continue
         ttk.Label(dialog,text='Latest 1,000 records. This is operational inventory, not a support export. Legacy CSV files are retained separately.',wraplength=800).pack(pady=10)
 
+    def show_print_debug(self,owner):
+        from .windows import PRINT_STAGES,PRINT_REASONS
+        import tempfile
+        d=tk.Toplevel(owner);d.title('Print debug log');d.geometry('820x580');d.minsize(540,350);d.transient(owner);d.grab_set()
+        frame=ttk.Frame(d,padding=12);frame.pack(fill='both',expand=True)
+        scroll=ttk.Scrollbar(frame);scroll.pack(side='right',fill='y')
+        text=tk.Text(frame,wrap='word',font=('Consolas',10),yscrollcommand=scroll.set);text.pack(fill='both',expand=True);scroll.configure(command=text.yview)
+        def refresh():
+            try:
+                with tempfile.TemporaryDirectory(prefix='label-debug-') as folder:
+                    path=Path(folder)/'report.json';export_diagnostics(self.logs,path);records=json.loads(path.read_text())
+                lines=['Print diagnostics — no queue names, IP addresses, label text or credentials.\n']
+                for record in records[-200:]:
+                    if record.get('event') not in ('print_debug','print_failed','print_submitted'):continue
+                    lines.append(record['time']+' '+record['event'])
+                    metrics=record.get('metrics',{})
+                    if metrics:
+                        lines.append('Stage: '+PRINT_STAGES.get(metrics.get('stage'), 'Unknown')+'; '+PRINT_REASONS.get(metrics.get('code'),'Unknown'))
+                        lines.append(json.dumps(metrics,sort_keys=True))
+                text.configure(state='normal');text.delete('1.0','end');text.insert('1.0','\n'.join(lines));text.configure(state='disabled');text.see('end')
+            except (OSError,ValueError):messagebox.showwarning('Debug log','Debug records could not be loaded.',parent=d)
+        def close():d.destroy();owner.grab_set()
+        bar=ttk.Frame(d,padding=10);bar.pack(fill='x');ttk.Button(bar,text='Refresh',command=refresh).pack(side='left');ttk.Button(bar,text='Close',command=close).pack(side='right')
+        d.protocol('WM_DELETE_WINDOW',close);refresh()
+
+    def show_faq(self,owner):
+        from .help_content import FAQ
+        d=tk.Toplevel(owner);d.title('Label Suite FAQ');d.geometry('720x540');d.minsize(500,350);d.transient(owner);d.grab_set()
+        frame=ttk.Frame(d,padding=16);frame.pack(fill='both',expand=True)
+        scroll=ttk.Scrollbar(frame);scroll.pack(side='right',fill='y')
+        text=tk.Text(frame,wrap='word',font=('Segoe UI',11),padx=12,pady=12,yscrollcommand=scroll.set)
+        text.pack(fill='both',expand=True);scroll.configure(command=text.yview)
+        text.insert('1.0',FAQ);text.configure(state='disabled')
+        def close():
+            d.destroy();owner.grab_set()
+        ttk.Button(d,text='Close',command=close).pack(pady=10);d.protocol('WM_DELETE_WINDOW',close)
+
     def open_settings(self):
         if self.busy:return
-        d=tk.Toplevel(self.root);d.title('Label Suite Settings');d.geometry('900x650');d.minsize(680,480);d.transient(self.root);d.grab_set()
-        settings_canvas=tk.Canvas(d,bg=BG,highlightthickness=0);settings_canvas.pack(side='left',fill='both',expand=True)
-        settings_scroll=ttk.Scrollbar(d,orient='vertical',command=settings_canvas.yview);settings_scroll.pack(side='right',fill='y');settings_canvas.configure(yscrollcommand=settings_scroll.set)
-        box=ttk.Frame(settings_canvas,padding=20);settings_item=settings_canvas.create_window(0,0,anchor='nw',window=box)
-        box.bind('<Configure>',lambda e:settings_canvas.configure(scrollregion=settings_canvas.bbox('all')))
-        settings_canvas.bind('<Configure>',lambda e:settings_canvas.itemconfigure(settings_item,width=max(650,e.width)))
-        left=ttk.LabelFrame(box,text='Category order',padding=10);left.pack(side='left',fill='both',padx=(0,16))
-        order=tk.Listbox(left,height=7,width=22,exportselection=False,font=('Segoe UI',10),background='white',foreground='#233247',selectbackground=NAVY,selectforeground='white',highlightthickness=1,highlightbackground='#ccd7e3',borderwidth=0)
-        for c in self.settings['order']:order.insert('end',c)
-        order.pack(fill='x');order.selection_set(0)
-        def move(delta):
-            s=order.curselection()
-            if not s:return
-            i=s[0];j=i+delta
-            if 0<=j<order.size():value=order.get(i);order.delete(i);order.insert(j,value);order.selection_clear(0,'end');order.selection_set(j)
-        for label,delta in [('Move up',-1),('Move down',1)]:ttk.Button(left,text=label,command=lambda v=delta:move(v)).pack(fill='x',pady=6)
-        right=ttk.Frame(box);right.pack(side='left',fill='both',expand=True)
+        d=tk.Toplevel(self.root);d.title('Label Suite Settings');d.geometry('820x640');d.minsize(560,440);d.transient(self.root);d.grab_set()
+        sections=ttk.Frame(d);sections.pack(fill='x',padx=12,pady=(12,0));section_buttons=[];update_panel=None;update_tab=None
+        notebook=ttk.Notebook(d,style='Pages.TNotebook');notebook.pack(fill='both',expand=True,padx=12,pady=(8,0))
+        def refresh_sections(event=None):
+            for tab,button in section_buttons:button.state(['selected' if notebook.select()==str(tab) else '!selected'])
+            if update_panel is not None:
+                if notebook.select()==str(update_tab):update_panel.on_open()
+                else:update_panel.visible=False
+        def section_resize(event=None):
+            columns=4 if sections.winfo_width()>=720 else 2
+            for i,(_,button) in enumerate(section_buttons):button.grid(row=i//columns,column=i%columns,sticky='ew',padx=3,pady=3)
+            for i in range(4):sections.columnconfigure(i,weight=1 if i<columns else 0)
+        notebook.bind('<<NotebookTabChanged>>',refresh_sections);sections.bind('<Configure>',section_resize)
+        def select_section(tab):
+            if update_panel is not None and tab==update_tab and notebook.select()==str(tab):update_panel.on_open(force=True)
+            else:notebook.select(tab)
+        def page(title):
+            tab=ttk.Frame(notebook);notebook.add(tab,text=title)
+            button=ttk.Button(sections,text=title,style='Mode.TButton',command=lambda:select_section(tab));section_buttons.append((tab,button));section_resize();refresh_sections()
+            canvas=tk.Canvas(tab,bg=BG,highlightthickness=0)
+            scroll=ttk.Scrollbar(tab,orient='vertical',command=canvas.yview)
+            scroll.pack(side='right',fill='y');canvas.pack(side='left',fill='both',expand=True)
+            canvas.configure(yscrollcommand=scroll.set)
+            body=ttk.Frame(canvas,padding=16);item=canvas.create_window(0,0,anchor='nw',window=body)
+            body.bind('<Configure>',lambda e:canvas.configure(scrollregion=canvas.bbox('all')))
+            canvas.bind('<Configure>',lambda e:canvas.itemconfigure(item,width=e.width))
+            def wheel(e):
+                canvas.yview_scroll(-1 if e.delta>0 else 1,'units');return 'break'
+            canvas.bind('<MouseWheel>',wheel);body.bind('<MouseWheel>',wheel)
+            return body
+        categories=page('Categories');right=page('Default printers');support=page('Help & diagnostics');update_page=page('Updates')
+        left=ttk.LabelFrame(categories,text='Category order and visibility',padding=10);left.pack(fill='both',expand=True)
+        from .category_ui import CategoryList
+        category_list=CategoryList(left,self.settings,d)
         choices={};choice_boxes={}
         for c in CATEGORIES:
             ttk.Label(right,text=c).pack(anchor='w',pady=(5,3))
@@ -592,11 +791,15 @@ class Suite:
             if choices[c].get() not in values:values.append(choices[c].get())
             choice_boxes[c]=ttk.Combobox(right,textvariable=choices[c],values=values,state='readonly');choice_boxes[c].pack(fill='x')
         def save():
-            next_settings={'order':list(order.get(0,'end')),'printers':{c:('' if v.get()=='(Choose manually)' else v.get()) for c,v in choices.items()}}
+            categories=category_list.snapshot()
+            if not any(categories['enabled'].values()):
+                messagebox.showwarning('Enabled categories','Keep at least one category enabled. Settings were not changed.',parent=d);return
+            next_settings={**self.settings,'order':categories['order'],'printers':{c:('' if v.get()=='(Choose manually)' else v.get()) for c,v in choices.items()}}
+            next_settings['enabled']=categories['enabled']
             try:save_settings(self.settings_file,next_settings)
             except (OSError,ValueError) as e:event(self.logs,'settings_failed',error=e);messagebox.showerror('Settings','Settings were not changed. Check local write access.',parent=d);return
             self.settings=next_settings;event(self.logs,'settings_saved');self.rebuild_navigation();d.destroy();self.select(self.current)
-        actions=ttk.Frame(right);actions.pack(fill='x',pady=14)
+        actions=ttk.Frame(d,padding=(12,10));actions.pack(side='bottom',fill='x')
         ttk.Button(actions,text='Save settings',style='Primary.TButton',command=save).pack(side='left');ttk.Button(actions,text='Cancel',command=d.destroy).pack(side='right')
         def reload_printers():
             try:
@@ -606,13 +809,18 @@ class Suite:
                     if selected not in items:items.append(selected)
                     combo.configure(values=items)
             except OSError:messagebox.showwarning('Printers','Installed printer queues could not be refreshed.',parent=d)
+        from .update_ui import UpdatePanel
+        update_panel=UpdatePanel(self,update_page);update_tab=section_buttons[-1][0]
+        ttk.Button(support,text='Restore previous version…',command=lambda:update_panel.recover(d)).pack(fill='x',pady=4)
+        ttk.Button(support,text='View print debug log',command=lambda:self.show_print_debug(d)).pack(fill='x',pady=4)
+        ttk.Button(support,text='FAQ / Printer help',command=lambda:self.show_faq(d)).pack(fill='x',pady=4)
         ttk.Button(right,text='Refresh printers',command=reload_printers).pack(fill='x',pady=4)
         def export():
             target=simpledialog.askstring('Export safe diagnostics','Full local path for the JSON support report. Inventory and pasted label contents are excluded.',parent=d)
             if target:
                 try:export_diagnostics(self.logs,local(target));messagebox.showinfo('Diagnostics','Redacted diagnostic events exported.',parent=d)
                 except (OSError,ValueError):messagebox.showerror('Diagnostics','Use a writable local file path.',parent=d)
-        ttk.Button(right,text='Export redacted diagnostics…',command=export).pack(fill='x',pady=4)
+        ttk.Button(support,text='Export redacted diagnostics…',command=export).pack(fill='x',pady=4)
         def purge():
             if messagebox.askyesno('Delete old diagnostic logs','Delete the old PowerShell diagnostic .log files? Settings and print inventory are kept.',parent=d):
                 try:
@@ -620,16 +828,19 @@ class Suite:
                     if folder.exists():
                         for f in folder.glob('*.log'):local(f).unlink()
                 except (OSError,ValueError):messagebox.showerror('Diagnostics','Some old logs could not be deleted.',parent=d)
-        ttk.Button(right,text='Delete legacy diagnostic logs…',command=purge).pack(fill='x',pady=4)
+        ttk.Button(support,text='Delete legacy diagnostic logs…',command=purge).pack(fill='x',pady=4)
         def remove():
             runtime=local(Path(sys.executable).with_name('pythonw.exe'));script=local(self.package/'uninstall.pyw')
             if not runtime.is_file():messagebox.showerror('Uninstall','Use the installed application to uninstall.',parent=d);return
             subprocess.Popen([str(runtime),'-I','-B',str(script)],creationflags=subprocess.CREATE_NO_WINDOW,close_fds=True);d.destroy()
-        ttk.Button(right,text='Uninstall Label Suite…',command=remove).pack(fill='x',pady=4)
-        ttk.Label(right,text=f'Version {VERSION}. Diagnostics contain event codes only. Network printer queues are allowed; network file paths are blocked.',wraplength=390).pack(anchor='w',pady=8)
+        ttk.Button(support,text='Uninstall Label Suite…',command=remove).pack(fill='x',pady=4)
+        ttk.Label(support,text=f'Version {VERSION}. Diagnostics include event codes and numeric print measurements. Network printer queues are allowed; network file paths are blocked.',wraplength=390).pack(anchor='w',pady=8)
 
 
 def main(package):
+    from .components import installed_components
+    if (Path(package)/'COMPONENTS.json').is_file() and not installed_components(package)['suite']:
+        owner=tk.Tk();owner.withdraw();messagebox.showinfo('Label Suite','Enable Label Suite using the installer to create its application shortcut.',parent=owner);owner.destroy();return
     api=API();setup=Mutex(api,SETUP_LOCK);app=Mutex(api,APP_LOCK);root=None
     try:
         if not setup.acquire(0):raise OSError('Setup is in progress. Try again after it completes.')

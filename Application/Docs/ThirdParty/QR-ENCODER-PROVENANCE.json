@@ -1,0 +1,8 @@
+{
+  "source_package": "QR-Code-Maker-1.1-Windows-x64.zip",
+  "source_member": "QR-Code-Maker/app/qrencoder.py",
+  "sha256": "d604f2d1352562d4a5857ba5e54ee5635364c3b3d2f8f2b26a6b6b60cf0c6a99",
+  "license": "MIT",
+  "modifications": "None; copied byte-for-byte from the user QR project.",
+  "runtime_shared": "Label Suite private Python 3.14.10"
+}

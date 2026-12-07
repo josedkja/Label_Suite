@@ -42,7 +42,9 @@ if __name__=='__main__':
     try:
         bootstrap()
         from label_suite.installer_ui import main
-        main(ROOT)
+        from label_suite.maintenance import cache_lease
+        with cache_lease(ROOT):
+            main(ROOT)
     except Exception:
         show_error()
         raise SystemExit(1)

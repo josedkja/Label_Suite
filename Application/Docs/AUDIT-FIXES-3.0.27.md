@@ -14,10 +14,8 @@ Date: December 7, 2026. Addresses the nine findings in the 3.0.26 audit. This is
 | A08 Publisher window | Geometry/minimum sizing outside the icon exception handler | AST regression checks both calls are outside exception handlers |
 | A09 Damaged diagnostics | Bounded JSONL tail reader, object/type checks, bad/oversize records skipped; reused for inventory | Malformed, scalar, array and oversized rows do not break a valid support export |
 
-## Cache policy
-Maintenance runs after startup and every fifteen minutes while the suite remains open. Two newest managed update packages and at least one recent verified recovery package are retained, plus the recovery marker's exact previous installation and any in-use cache. Folders less than ten minutes old are not pruned. A named cache lock is held through cached installer/update/removal-helper execution; deletion holds that same lock and checks for visible native processes using the runtime. Failed locked deletions are retried on later maintenance. This is a lifecycle bound for eligible inactive caches, not permission to delete an active rollback/runtime.
-
-Successful legacy update/recovery directories are recognized by full manifest verification before adopting them into cleanup. Unknown, modified or incomplete legacy folders and unmarked older uninstall helpers are intentionally retained. User settings, operational print logs, credentials, imported source files and exported labels are never cache cleanup targets.
+## Current cache policy
+The original retention policy is superseded by [Updates and managed storage](GITHUB-UPDATES.md). Recovery protects a pending/failed update, then verified-startup acknowledgement permits removal of old managed version files. Per-cache leases, setup locking and native runtime inspection protect files still in use. User data is excluded.
 
 ## Privacy and compatibility
 No actual student/address file, screenshot, publishing token or private key is included in the release. Printer defaults, category visibility/order, existing QR layout formats, inventory and saved Publisher credentials remain in their existing per-user locations. Uninstall continues to retain user data and does not revoke GitHub credentials automatically.

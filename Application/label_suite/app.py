@@ -15,6 +15,7 @@ from .model import Student, InputError, identity, parse_student, address, visibl
 from .security import local, data_path, load_settings, save_settings, event, export_diagnostics, inventory_append, atomic_bytes
 from .windows import API, Mutex, Printer, scaled
 from . import render, qr
+from .ui_helpers import AutoScrollbar,StackedPages
 from .setup import SETUP_LOCK, APP_LOCK, CLOSE_EVENT
 
 BG='#f2f5f9';NAVY='#173d6f'
@@ -90,12 +91,26 @@ class Suite:
         root.report_callback_exception=self.callback_error
         root.after(200,self.poll)
         event(self.logs,'startup')
+        root.after(1000,self.confirm_startup)
         root.after(5000,self.clean_caches)
+
+    def confirm_startup(self):
+        def work():
+            from .maintenance import confirm_install,maintain
+            try:
+                if confirm_install(self.package):self._startup_confirmed=True;maintain()
+            except Exception as exc:event(self.logs,'cache_cleanup_failed',error=exc)
+        threading.Thread(target=work,daemon=False).start()
 
     def clean_caches(self):
         self.root.after(15*60*1000,self.clean_caches)
-        from .maintenance import maintain
-        threading.Thread(target=maintain,daemon=False).start()
+        def work():
+            from .maintenance import confirm_install,maintain
+            try:
+                if not getattr(self,'_startup_confirmed',False):self._startup_confirmed=confirm_install(self.package)
+                maintain()
+            except Exception as exc:event(self.logs,'cache_cleanup_failed',error=exc)
+        threading.Thread(target=work,daemon=False).start()
 
     def callback_error(self,kind,value,tb):
         event(self.logs,'startup_failed',error=value)
@@ -114,6 +129,8 @@ class Suite:
         style.map('Nav.TButton',background=[('selected',NAVY),('active','#eaf1fa'),('!selected','white')],foreground=[('selected','white'),('!selected',NAVY)],bordercolor=[('selected','#bac9da'),('active','#bac9da'),('!selected','#cbd5e1')],lightcolor=[('selected','#bac9da'),('active','#bac9da'),('!selected','#cbd5e1')],darkcolor=[('selected','#bac9da'),('active','#bac9da'),('!selected','#cbd5e1')])
         style.configure('Mode.TButton',font=('Segoe UI',10,'bold'),padding=(14,9),background='white',foreground=NAVY,borderwidth=1,relief='solid',bordercolor='#cbd5e1')
         style.map('Mode.TButton',background=[('active','#f6faf7'),('!disabled','white')],foreground=[('selected','#22804a'),('!selected',NAVY)],bordercolor=[('selected','#22804a'),('!selected','#cbd5e1')],lightcolor=[('selected','#22804a'),('!selected','#cbd5e1')],darkcolor=[('selected','#22804a'),('!selected','#cbd5e1')])
+        for name,color in (('EnableCategory.TButton','#22804a'),('DisableCategory.TButton','#b42318')):
+            style.configure(name,padding=(16,9),foreground=color,background='white',bordercolor=color,lightcolor=color,darkcolor=color,borderwidth=1,relief='solid')
         style.configure('Pages.TNotebook',borderwidth=0,tabmargins=0)
         style.layout('Pages.TNotebook.Tab',[])
         style.configure('TEntry',padding=(8,6),fieldbackground='white',foreground='#233247',bordercolor='#ccd7e3',lightcolor='white',darkcolor='#ccd7e3',borderwidth=1)
@@ -177,7 +194,7 @@ class Suite:
     def text_editor(self,parent,height=5):
         holder=ttk.Frame(parent,style='White.TFrame');holder.pack(fill='x');holder.columnconfigure(0,weight=1);holder.rowconfigure(0,weight=1)
         text=tk.Text(holder,width=1,height=height,font=('Segoe UI',10),wrap='word',background='white',foreground='#233247',insertbackground=NAVY,borderwidth=0,highlightthickness=1,highlightbackground='#ccd7e3',highlightcolor='#477bb8',padx=9,pady=7,undo=True)
-        text.grid(row=0,column=0,sticky='ew');scroll=ttk.Scrollbar(holder,orient='vertical',command=text.yview);scroll.grid(row=0,column=1,sticky='ns');text.configure(yscrollcommand=scroll.set)
+        text.grid(row=0,column=0,sticky='ew');scroll=AutoScrollbar(holder,orient='vertical',command=text.yview);scroll.grid(row=0,column=1,sticky='ns');text.configure(yscrollcommand=scroll.set)
         return text
 
     def new_view(self,name):
@@ -343,7 +360,7 @@ class Suite:
         heading=ttk.Frame(f);heading.pack(fill='x',pady=(0,12))
         ttk.Label(heading,text='Mailing Address',style='PageTitle.TLabel').pack(side='left')
         modes=ttk.Frame(heading);modes.pack(side='right')
-        notebook=ttk.Notebook(f,style='Pages.TNotebook');notebook.pack(fill='both',expand=True)
+        notebook=StackedPages(f);notebook.pack(fill='both',expand=True)
         single=ttk.Frame(notebook);batch=ttk.Frame(notebook);notebook.add(single,text='Single label');notebook.add(batch,text='Import / batch')
         paste=self.card(single,'Paste one complete address')
         self.address_raw=self.text_editor(paste,4)
@@ -716,7 +733,7 @@ class Suite:
         import tempfile
         d=tk.Toplevel(owner);d.title('Print debug log');d.geometry('820x580');d.minsize(540,350);d.transient(owner);d.grab_set()
         frame=ttk.Frame(d,padding=12);frame.pack(fill='both',expand=True)
-        scroll=ttk.Scrollbar(frame);scroll.pack(side='right',fill='y')
+        scroll=AutoScrollbar(frame);scroll.pack(side='right',fill='y')
         text=tk.Text(frame,wrap='word',font=('Consolas',10),yscrollcommand=scroll.set);text.pack(fill='both',expand=True);scroll.configure(command=text.yview)
         def refresh():
             try:
@@ -740,7 +757,7 @@ class Suite:
         from .help_content import FAQ
         d=tk.Toplevel(owner);d.title('Label Suite FAQ');d.geometry('720x540');d.minsize(500,350);d.transient(owner);d.grab_set()
         frame=ttk.Frame(d,padding=16);frame.pack(fill='both',expand=True)
-        scroll=ttk.Scrollbar(frame);scroll.pack(side='right',fill='y')
+        scroll=AutoScrollbar(frame);scroll.pack(side='right',fill='y')
         text=tk.Text(frame,wrap='word',font=('Segoe UI',11),padx=12,pady=12,yscrollcommand=scroll.set)
         text.pack(fill='both',expand=True);scroll.configure(command=text.yview)
         text.insert('1.0',FAQ);text.configure(state='disabled')
@@ -750,7 +767,7 @@ class Suite:
 
     def open_settings(self):
         if self.busy:return
-        d=tk.Toplevel(self.root);d.title('Label Suite Settings');d.geometry('820x640');d.minsize(560,440);d.transient(self.root);d.grab_set()
+        d=tk.Toplevel(self.root);d.title('Label Suite Settings');d.geometry('980x700');d.minsize(680,500);d.transient(self.root);d.grab_set()
         sections=ttk.Frame(d);sections.pack(fill='x',padx=12,pady=(12,0));section_buttons=[];update_panel=None;update_tab=None
         notebook=ttk.Notebook(d,style='Pages.TNotebook');notebook.pack(fill='both',expand=True,padx=12,pady=(8,0))
         def refresh_sections(event=None):
@@ -759,18 +776,18 @@ class Suite:
                 if notebook.select()==str(update_tab):update_panel.on_open()
                 else:update_panel.visible=False
         def section_resize(event=None):
-            columns=4 if sections.winfo_width()>=720 else 2
+            columns=3 if sections.winfo_width()>=850 else 1
             for i,(_,button) in enumerate(section_buttons):button.grid(row=i//columns,column=i%columns,sticky='ew',padx=3,pady=3)
-            for i in range(4):sections.columnconfigure(i,weight=1 if i<columns else 0)
+            for i in range(3):sections.columnconfigure(i,weight=1 if i<columns else 0)
         notebook.bind('<<NotebookTabChanged>>',refresh_sections);sections.bind('<Configure>',section_resize)
         def select_section(tab):
             if update_panel is not None and tab==update_tab and notebook.select()==str(tab):update_panel.on_open(force=True)
             else:notebook.select(tab)
         def page(title):
             tab=ttk.Frame(notebook);notebook.add(tab,text=title)
-            button=ttk.Button(sections,text=title,style='Mode.TButton',command=lambda:select_section(tab));section_buttons.append((tab,button));section_resize();refresh_sections()
+            button=ttk.Button(sections,text=title,style='Nav.TButton',command=lambda:select_section(tab));section_buttons.append((tab,button));section_resize();refresh_sections()
             canvas=tk.Canvas(tab,bg=BG,highlightthickness=0)
-            scroll=ttk.Scrollbar(tab,orient='vertical',command=canvas.yview)
+            scroll=AutoScrollbar(tab,orient='vertical',command=canvas.yview)
             scroll.pack(side='right',fill='y');canvas.pack(side='left',fill='both',expand=True)
             canvas.configure(yscrollcommand=scroll.set)
             body=ttk.Frame(canvas,padding=16);item=canvas.create_window(0,0,anchor='nw',window=body)
@@ -780,21 +797,15 @@ class Suite:
                 canvas.yview_scroll(-1 if e.delta>0 else 1,'units');return 'break'
             canvas.bind('<MouseWheel>',wheel);body.bind('<MouseWheel>',wheel)
             return body
-        categories=page('Categories');right=page('Default printers');support=page('Help & diagnostics');update_page=page('Updates')
-        left=ttk.LabelFrame(categories,text='Category order and visibility',padding=10);left.pack(fill='both',expand=True)
+        categories=page('Categories & printers');update_page=page('Updates');update_tab=section_buttons[-1][0];support=page('Help & diagnostics')
+        left=ttk.LabelFrame(categories,text='Categories & printers',padding=10);left.pack(fill='both',expand=True)
         from .category_ui import CategoryList
-        category_list=CategoryList(left,self.settings,d)
-        choices={};choice_boxes={}
-        for c in CATEGORIES:
-            ttk.Label(right,text=c).pack(anchor='w',pady=(5,3))
-            choices[c]=tk.StringVar(value=self.settings['printers'].get(c,'') or '(Choose manually)');values=['(Choose manually)']+self.installed
-            if choices[c].get() not in values:values.append(choices[c].get())
-            choice_boxes[c]=ttk.Combobox(right,textvariable=choices[c],values=values,state='readonly');choice_boxes[c].pack(fill='x')
+        category_list=CategoryList(left,self.settings,d,printers=self.installed)
         def save():
             categories=category_list.snapshot()
             if not any(categories['enabled'].values()):
                 messagebox.showwarning('Enabled categories','Keep at least one category enabled. Settings were not changed.',parent=d);return
-            next_settings={**self.settings,'order':categories['order'],'printers':{c:('' if v.get()=='(Choose manually)' else v.get()) for c,v in choices.items()}}
+            next_settings={**self.settings,'order':categories['order'],'printers':categories['printers']}
             next_settings['enabled']=categories['enabled']
             try:save_settings(self.settings_file,next_settings)
             except (OSError,ValueError) as e:event(self.logs,'settings_failed',error=e);messagebox.showerror('Settings','Settings were not changed. Check local write access.',parent=d);return
@@ -803,32 +814,19 @@ class Suite:
         ttk.Button(actions,text='Save settings',style='Primary.TButton',command=save).pack(side='left');ttk.Button(actions,text='Cancel',command=d.destroy).pack(side='right')
         def reload_printers():
             try:
-                self.installed=self.api.printers();self.queue_box.configure(values=self.installed)
-                for category,combo in choice_boxes.items():
-                    selected=choices[category].get();items=['(Choose manually)']+self.installed
-                    if selected not in items:items.append(selected)
-                    combo.configure(values=items)
+                self.installed=self.api.printers();self.queue_box.configure(values=self.installed);category_list.refresh_printers(self.installed)
             except OSError:messagebox.showwarning('Printers','Installed printer queues could not be refreshed.',parent=d)
         from .update_ui import UpdatePanel
-        update_panel=UpdatePanel(self,update_page);update_tab=section_buttons[-1][0]
-        ttk.Button(support,text='Restore previous version…',command=lambda:update_panel.recover(d)).pack(fill='x',pady=4)
+        update_panel=UpdatePanel(self,update_page)
         ttk.Button(support,text='View print debug log',command=lambda:self.show_print_debug(d)).pack(fill='x',pady=4)
         ttk.Button(support,text='FAQ / Printer help',command=lambda:self.show_faq(d)).pack(fill='x',pady=4)
-        ttk.Button(right,text='Refresh printers',command=reload_printers).pack(fill='x',pady=4)
+        ttk.Button(left,text='Refresh printers',command=reload_printers).pack(fill='x',pady=4)
         def export():
             target=simpledialog.askstring('Export safe diagnostics','Full local path for the JSON support report. Inventory and pasted label contents are excluded.',parent=d)
             if target:
                 try:export_diagnostics(self.logs,local(target));messagebox.showinfo('Diagnostics','Redacted diagnostic events exported.',parent=d)
                 except (OSError,ValueError):messagebox.showerror('Diagnostics','Use a writable local file path.',parent=d)
         ttk.Button(support,text='Export redacted diagnostics…',command=export).pack(fill='x',pady=4)
-        def purge():
-            if messagebox.askyesno('Delete old diagnostic logs','Delete the old PowerShell diagnostic .log files? Settings and print inventory are kept.',parent=d):
-                try:
-                    folder=data_path('Logs')
-                    if folder.exists():
-                        for f in folder.glob('*.log'):local(f).unlink()
-                except (OSError,ValueError):messagebox.showerror('Diagnostics','Some old logs could not be deleted.',parent=d)
-        ttk.Button(support,text='Delete legacy diagnostic logs…',command=purge).pack(fill='x',pady=4)
         def remove():
             runtime=local(Path(sys.executable).with_name('pythonw.exe'));script=local(self.package/'uninstall.pyw')
             if not runtime.is_file():messagebox.showerror('Uninstall','Use the installed application to uninstall.',parent=d);return

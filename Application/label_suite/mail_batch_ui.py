@@ -1,4 +1,5 @@
 """In-memory family-address batch UI. No source data is persisted to diagnostics."""
+from .ui_helpers import AutoScrollbar
 import queue
 import threading
 import tkinter as tk
@@ -17,8 +18,8 @@ class MailingBatch:
         holder=ttk.Frame(parent);holder.pack(fill='x');holder.columnconfigure(0,weight=1)
         self.view=ttk.Treeview(holder,columns=('include','first','family','address','status'),show='headings',height=6,selectmode='browse')
         for key,title,width in [('include','Print',45),('first','First name',90),('family','Family Name',110),('address','Address',270),('status','Status',90)]:self.view.heading(key,text=title);self.view.column(key,width=width,minwidth=40,stretch=key=='address')
-        self.view.grid(row=0,column=0,sticky='ew');scroll=ttk.Scrollbar(holder,command=self.view.yview);scroll.grid(row=0,column=1,sticky='ns');self.view.configure(yscrollcommand=scroll.set)
-        horizontal=ttk.Scrollbar(holder,orient='horizontal',command=self.view.xview);horizontal.grid(row=1,column=0,sticky='ew');self.view.configure(xscrollcommand=horizontal.set)
+        self.view.grid(row=0,column=0,sticky='ew');scroll=AutoScrollbar(holder,command=self.view.yview);scroll.grid(row=0,column=1,sticky='ns');self.view.configure(yscrollcommand=scroll.set)
+        horizontal=AutoScrollbar(holder,orient='horizontal',command=self.view.xview);horizontal.grid(row=1,column=0,sticky='ew');self.view.configure(xscrollcommand=horizontal.set)
         self.view.tag_configure('needs',foreground='#9a5800');self.view.tag_configure('ready',foreground='#176b35')
         self.view.bind('<<TreeviewSelect>>',self.select_row)
         edits=ttk.Frame(parent);edits.pack(fill='x',pady=10)

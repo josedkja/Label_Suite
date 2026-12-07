@@ -39,7 +39,7 @@ on an ephemeral runner; see GITHUB-UPDATES.md.
    that interpreter's base prefix. You may also run:
 
 ```text
-python Tools/build_bundle.py --runtime C:\TrustedPython314 --output C:\Builds\Label-Suite-3.0.10-Full-Windows-x64.zip
+python Tools/build_bundle.py --runtime C:\TrustedPython314 --output C:\Builds\Label-Suite-3.0.30-Full-Windows-x64.zip
 ```
 
 4. The builder copies the interpreter, native DLLs, standard library, Tcl/Tk and
@@ -56,7 +56,7 @@ Neither the source package nor the builder compiles a custom application EXE.
 
 ## Native bridges
 
-All suite, setup and uninstall logic is Python. The main BAT starts the bundled
+All suite, setup and uninstall logic is Python. The main CMD starts the bundled
 pythonw.exe. During uninstall, a unique temporary native CMD helper removes only
 its own copied-runtime cache after Python exits. It does not target a newly
 installed app and never invokes PowerShell. Windows system utilities are used by

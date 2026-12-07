@@ -44,7 +44,7 @@ GitHub's Source code ZIP is the source repository, not a complete installer. Run
 
 ## Updates and Publisher
 
-Opening Settings → Updates checks for the latest stable release. The single Update button downloads/verifies it, restarts the suite and shows installation progress. Restore previous version is under Help & diagnostics.
+Opening Settings → Updates checks for the latest stable release. The single Update button downloads/verifies it, restarts the suite and shows installation progress. Managed old versions are removed after the installed app starts and verifies successfully; failed or unfinished updates retain recovery.
 
 The optional Label Suite Publisher updates this repository's project source and documentation through a normal commit on its default branch, then publishes a matching stable installer release. Branch protections are respected. Source and release publication are separate remote transactions: if a later upload fails, the source commit may remain and the release may remain a draft. Review the Publisher activity log before retrying.
 

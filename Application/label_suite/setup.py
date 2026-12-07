@@ -172,6 +172,10 @@ def install(root, notify=lambda text:None, progress=lambda value:None, component
                 if not local(root/'Runtime'/name).is_file():raise ValueError('The bundled Windows runtime is missing.')
             if not local(root/'Runtime'/'DLLs'/'_tkinter.pyd').is_file():raise ValueError('The runtime must include Tcl/Tk.')
             if any(p.suffix.lower() in ('.ps1','.vbs') for p in root.rglob('*') if p.is_file()):raise ValueError('Legacy script files are not allowed in the Python package.')
+            initial=local(destination/'INSTALL-ID')
+            initial_id=initial.read_text(encoding='ascii').strip() if initial.is_file() and initial.stat().st_size<=4096 else None
+            pending={'version':VERSION,'token':uuid.uuid4().hex,'initial_id':initial_id,'state':'installing'}
+            atomic_bytes(data_path('PendingInstall.json'),json.dumps(pending).encode())
             phase=6;event(log,'install_phase',phase=phase)
             shutdown.enter_context(closed_application(api,destination,notify))
             if destination.exists():
@@ -232,6 +236,8 @@ def install(root, notify=lambda text:None, progress=lambda value:None, component
                     if not (destination/'app.pyw').is_file():raise OSError('Launcher verification failed.')
                 notify('Updating files, shortcuts and uninstall registration…')
                 phase=8;event(log,'install_phase',phase=phase);clean=deploy(stage,destination,apply,rollback)
+                pending.update(state='committed',committed_id=local(destination/'INSTALL-ID').read_text(encoding='ascii').strip())
+                atomic_bytes(data_path('PendingInstall.json'),json.dumps(pending).encode())
                 event(log,'install_done',phase=0 if clean else 1);progress(100)
                 notify('Installed. Search Windows for Label Suite.' if clean else 'Installed. A previous-version recovery folder could not be removed.')
         return destination

@@ -5,7 +5,7 @@ import unittest
 from unittest.mock import patch,Mock
 sys.path.insert(0,str(Path(__file__).absolute().parents[1]))
 from label_suite import silent_update as s,updates
-from label_suite.update_ui import UpdateWindow
+from label_suite.update_ui import UpdatePanel
 
 class SilentUpdateTests(unittest.TestCase):
     def test_headless_launcher_requires_helper_and_no_shell(self):
@@ -52,11 +52,10 @@ class SilentUpdateTests(unittest.TestCase):
             self.assertNotIn('private-path',ui.result_text.configure.call_args.kwargs['text'])
             self.assertIn('failed',ui.result_text.configure.call_args.kwargs['text'])
 
-    def test_ui_starts_helper_before_closing_and_refuses_while_printing(self):
-        window=Mock();window.suite.busy=False;order=[]
-        window.suite.close.side_effect=lambda:order.append('close')
-        with patch.object(updates,'launch',side_effect=lambda *a,**k:order.append('launch')) as launch:
-            self.assertTrue(UpdateWindow.apply_update(window,Path('package')))
-            self.assertEqual(order,['launch','close']);self.assertTrue(launch.call_args.kwargs['silent'])
-            window.suite.busy=True;order.clear()
-            UpdateWindow.apply_update(window,Path('package'));self.assertEqual(order,[])
+    def test_handoff_waits_for_printing_then_launches_without_shell(self):
+        window=Mock();window.closed=False;window.suite.busy=True
+        UpdatePanel.handoff(window);window.worker.assert_not_called()
+        window.suite.busy=False;window.package=Path('package');window.release.number='9.0.0'
+        UpdatePanel.handoff(window)
+        with patch.object(updates,'launch') as launch:window.worker.call_args.args[0]();launch.assert_called_once_with(Path('package'),silent=True,number='9.0.0')
+        window.suite.close.assert_not_called()

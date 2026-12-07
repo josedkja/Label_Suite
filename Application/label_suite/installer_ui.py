@@ -1,4 +1,5 @@
 """Responsive, local-only setup UI. Workers never call Tk APIs."""
+from .ui_helpers import AutoScrollbar
 import queue
 import threading
 import tkinter as tk
@@ -27,7 +28,7 @@ class ProgressWindow:
         ttk.Label(left,text='Activity log',font=('Segoe UI',10,'bold')).pack(anchor='w',pady=(0,5))
         holder=ttk.Frame(left);holder.pack(fill='both',expand=True)
         self.log=tk.Text(holder,height=12,width=1,wrap='word',state='disabled',font=('Consolas',10),background='white',relief='solid',borderwidth=1)
-        scroll=ttk.Scrollbar(holder,command=self.log.yview);self.log.configure(yscrollcommand=scroll.set)
+        scroll=AutoScrollbar(holder,command=self.log.yview);self.log.configure(yscrollcommand=scroll.set)
         self.log.pack(side='left',fill='both',expand=True);scroll.pack(side='right',fill='y')
         result=tk.Frame(body,background='white',highlightbackground='#d5dfea',highlightthickness=1,padx=18,pady=18);result.grid(row=0,column=1,sticky='nsew')
         tk.Label(result,text='Activity result',background='white',foreground='#173b63',font=('Segoe UI',14,'bold')).pack(anchor='w')

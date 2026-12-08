@@ -57,3 +57,5 @@ printer output still require a test on the intended roll/driver configuration.
 ## Column matching and exclusions
 
 The optional Match columns button edits the field mapping of the table already in memory. It becomes available after import and reuses the current mapping; no file selection is required. Applying a new mapping replaces the derived labels only after confirmation. Cancel leaves the batch and edits intact. Clear batch releases both derived labels and cached source data. Excluded rows are red and show Excluded; they stay out of the print job and do not block valid included rows.
+
+The category default label size in Settings applies to single-label and imported-batch previews, preflight and the full print job. The original mailing template is centered and fitted without cropping on alternate stocks; review the preview and physical legibility when using smaller labels.

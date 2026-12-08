@@ -86,7 +86,7 @@ def save_settings(path, settings):
         atomic_bytes(local(str(path)+'.bak'), path.read_bytes())
     atomic_bytes(path, payload)
 
-LABEL_STOCKS={'Shipping Label':('4 x 6 in','Letter','A4','Printer default'),'QR Generator':('2 x 1 in','3.4 x 2.3 in','4 x 6 in','Printer default')}
+from .label_stock import LABEL_STOCKS
 
 def load_settings(path):
     result = {'order':list(CATEGORIES), 'printers':{c:'' for c in CATEGORIES}, 'enabled':{c:True for c in CATEGORIES},'stocks':{'Shipping Label':'4 x 6 in','QR Generator':'2 x 1 in'}}

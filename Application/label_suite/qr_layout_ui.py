@@ -97,9 +97,16 @@ class InlineQR:
         for index,action in enumerate(('left','center','right','top','middle','bottom')):
             icon=alignment_icon(self.root,action);self.alignment_icons.append(icon)
             ttk.Button(alignment,text='Align '+action,image=icon,compound='none',width=3,padding=(6,4),command=lambda value=action:self.align(value)).grid(row=index//3,column=index%3,padx=3,pady=4)
-        files=ttk.Frame(self.tools,style='White.TFrame');files.pack(fill='x',pady=4)
-        ttk.Button(files,text='Load layout…',command=self.load).pack(side='left');ttk.Button(files,text='Save layout…',command=self.save).pack(side='left',padx=4);ttk.Button(files,text='Auto arrange',command=self.reset).pack(side='left')
-        ttk.Button(files,text='Undo',command=self.undo).pack(side='left',padx=4)
+        files=ttk.Frame(movement,style='White.TFrame');files.pack(side='right',padx=(16,0))
+        for text,command,row,col in (('Load layout…',self.load,0,0),('Save layout…',self.save,0,1),('Auto arrange',self.reset,1,0),('Undo',self.undo,1,1)):
+            ttk.Button(files,text=text,command=command,padding=(10,6)).grid(row=row,column=col,sticky='ew',padx=3,pady=4)
+        placement=[None]
+        def fit_actions(event):
+            wide=movement.winfo_width()>=arrows.winfo_reqwidth()+alignment.winfo_reqwidth()+files.winfo_reqwidth()+38
+            if placement[0]==wide:return
+            placement[0]=wide;files.pack_forget()
+            files.pack(side='right' if wide else 'bottom',anchor='e',before=arrows,padx=(16,0) if wide else 0,pady=0 if wide else (8,0))
+        movement.bind('<Configure>',fit_actions);files.bind('<Configure>',fit_actions)
         actions=ttk.Frame(parent);actions.pack(fill='x',pady=10)
         self.export=ttk.Button(actions,text='Save PNG…',command=self.save_png,state='disabled');self.export.pack(side='left');ttk.Button(actions,text='Clear',command=self.clear).pack(side='right')
         self.change_count(reset=False)

@@ -1,10 +1,16 @@
-# Label Suite 3.0.33 — validation
+# Label Suite 3.0.36 — validation
 
 The full Windows ZIP is checked for CRC errors, exact manifest hashes and local launcher/documentation paths. Runtime/icons are compared byte-for-byte with the previously verified bundle. Publisher validates the final full ZIP, and source generation excludes Runtime and installation state while retaining icons, code and current documentation.
 
 Automated coverage includes local path/reparse guards, redacted diagnostics, malformed clipboard allocation reads, XML complexity/depth/entity controls, CSV/XLSX mapping, two independent QR codes and independent decoding, geometry/font templates, printing preflight, deployment rollback, setup wait behavior, per-category preferences, category drafts, updater state transitions and source publishing safeguards.
 
-This release adds nineteen application regression cases and a Publisher privacy regression for group alignment in landscape/portrait stocks, centering and keyboard focus isolation, named geometry-only catalogs, safe file names/size/count/link bounds, update and removal retention, recovery-package privacy, rollback, strict release manifest checks, matching the current in-memory import and red excluded rows. Widget construction checks verify the directional-pad positions and six alignment buttons. The complete automated suites pass 228 tests (212 application, 16 Publisher).
+Regression coverage includes nineteen application cases and a Publisher privacy case for group alignment in landscape/portrait stocks, centering and keyboard focus isolation, named geometry-only catalogs, safe file names/size/count/link bounds, update and removal retention, recovery-package privacy, rollback, strict release manifest checks, matching the current in-memory import and red excluded rows. Widget construction checks verify the directional-pad positions and six alignment buttons. In this release the existing QR construction check also runs with layout actions grouped to the right in two rows; narrow previews wrap those actions below. The complete automated suites pass 257 tests (241 application, 16 Publisher).
+
+Eight new default-size checks cover legacy defaults, persistence for all categories, invalid saved sizes, independent Settings drafts, original-bitmap preservation, fitted aspect/padding and monochrome mode, identical mailing preview/preflight/lazy-batch size choices and accurate size hints.
+
+Ten new free-text editor tests cover literal Unicode/multiline input, bounded characters and font options, fixed-size monochrome output, readable auto-fit/manual size behavior, overflow rejection, GDI alignment flags and placement, category/default migration, exact 2×1-inch print submission and live editor controls. No real student data is used.
+
+Eleven text-movement regressions cover printed-pixel bounds, empty labels, unchanged source pixels, safe-margin clamping without pixel loss, invalid offsets, model-applied movement, preview zoom and drag anchoring, hit testing, keyboard focus/Shift handling, render caching and matching print pixels, reset/alignment behavior, and preview guides that do not modify print output.
 
 The student paste tests continue to cover browser file-input placeholders without storing real student data in fixtures.
 

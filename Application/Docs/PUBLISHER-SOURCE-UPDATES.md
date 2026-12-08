@@ -1,6 +1,6 @@
-# Publisher source updates — 3.0.33
+# Publisher source updates — 3.0.36
 
-Use the full Windows ZIP with Publisher 3.0.33 or newer for the current user-layout privacy checks. Publisher validates it, updates managed source on the configured repository's initialized default branch, then creates and uploads a stable release targeting the resulting source commit. The default branch must permit the authenticated maintainer's normal commits. Fine-grained Contents read/write remains required. GitHub workflow files are never changed by this feature.
+Use the full Windows ZIP with Publisher 3.0.36 or newer for the current user-layout privacy checks. Publisher validates it, updates managed source on the configured repository's initialized default branch, then creates and uploads a stable release targeting the resulting source commit. The default branch must permit the authenticated maintainer's normal commits. Fine-grained Contents read/write remains required. GitHub workflow files are never changed by this feature.
 
 ## Review and publish
 1. Update the optional Publisher using the full installer. If already installed, Repair/Update retains and updates it. For a new Publisher installation, explicitly check Maintainer Publisher.

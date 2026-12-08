@@ -15,6 +15,8 @@ from .model import Student, InputError, identity, parse_student, address, visibl
 from .security import local, data_path, load_settings, save_settings, event, export_diagnostics, inventory_append, atomic_bytes
 from .windows import API, Mutex, Printer, scaled
 from . import render, qr
+from .label_stock import stock_name,PAPER_SIZES
+from .text_label import CATEGORY as TEXT_LABEL_CATEGORY
 from .ui_helpers import AutoScrollbar,StackedPages
 from .setup import SETUP_LOCK, APP_LOCK, CLOSE_EVENT
 
@@ -84,7 +86,7 @@ class Suite:
         ttk.Button(footer,text='⚙  Settings',command=self.open_settings).grid(row=0,column=2,sticky='e',padx=(12,0))
         root.bind_all('<MouseWheel>',self.mousewheel,add='+')
         self.views={};self.student_fields={k:tk.StringVar() for k in ('name','email','old_serial','old_tag','serial','tag')};self.incident=tk.StringVar(value='Broken')
-        self.student_editor();self.docu_editor();self.visitor_editor();self.address_editor();self.shipping_editor();self.qr_editor()
+        self.student_editor();self.docu_editor();self.visitor_editor();self.address_editor();self.shipping_editor();self.qr_editor();self.text_label_editor_view()
         self.rebuild_navigation();self.select(visible_categories(self.settings)[0])
         root.protocol('WM_DELETE_WINDOW',self.close)
         root.bind_all('<Control-v>',self.paste_key,add='+')
@@ -424,6 +426,10 @@ class Suite:
         f=self.new_view('QR Generator')
         self.inline_qr=InlineQR(self,f);self.qr_paper=self.inline_qr.stock
 
+    def text_label_editor_view(self):
+        from .text_label_ui import TextLabelEditor
+        self.text_label_editor=TextLabelEditor(self,self.new_view(TEXT_LABEL_CATEGORY))
+
     def qr_preview(self):
         self.inline_qr.draw()
 
@@ -485,6 +491,7 @@ class Suite:
         self.copies_caption.configure(text='Copies each' if name=='Visitor' else 'Copies')
         self.preview_host.configure(height=300 if name=='QR Generator' else 330 if name=='Shipping Label' else 245)
         self.inline_qr.show(name=='QR Generator')
+        self.text_label_editor.show(name==TEXT_LABEL_CATEGORY)
         self.update_stock_hint();self.canvas.yview_moveto(0);self.update_preview()
         self.root.after_idle(self.workspace_resize)
 
@@ -517,26 +524,31 @@ class Suite:
 
     def make_images(self,all_visitors=False):
         c=self.current
+        def fitted(image):return render.stock_label(self.api,image,c,stock_name(self.settings,c))
+        if c==TEXT_LABEL_CATEGORY:return [self.text_label_editor.image()]
         if c=='Student Device':
             if self.problem:raise InputError(self.problem)
-            return [render.device(self.api,c,self.student_model().label())]
-        if c=='Docu Cam':return [render.device(self.api,c,(self.serial.get().strip(),self.location.get().strip()))]
+            return [fitted(render.device(self.api,c,self.student_model().label()))]
+        if c=='Docu Cam':return [fitted(render.device(self.api,c,(self.serial.get().strip(),self.location.get().strip())))]
         if c=='Visitor':
             values=[v.get().strip() for _,v,_ in self.visitor_rows]
             if not any(values):raise InputError('Enter a visitor name.')
             names=[v for v in values if v] if all_visitors else [values[min(self.visitor_selected,len(values)-1)] or next(v for v in values if v)]
-            return [render.brother(self.api,c,n,self.logo) for n in names]
+            return [fitted(render.brother(self.api,c,n,self.logo)) for n in names]
         if c=='Mailing Address':
-            if self.mailing_batch.active():return [render.family(self.api,self.mailing_batch.preview_text())]
+            if self.mailing_batch.active():return [fitted(render.family(self.api,self.mailing_batch.preview_text()))]
             if self.address_problem:raise InputError(self.address_problem)
-            return [render.brother(self.api,c,self.address_text.get('1.0','end-1c'),self.logo)]
+            return [fitted(render.brother(self.api,c,self.address_text.get('1.0','end-1c'),self.logo))]
         if c=='QR Generator':
             return [self.inline_qr.image()]
         if not self.shipping:raise InputError('Paste a shipping screenshot.')
         return [self.shipping]
 
     def update_stock_hint(self):
-        text='2 × 1 in  ·  203 dpi' if self.current in ('Student Device','Docu Cam') else '3.4 × 2.3 in  ·  300 dpi' if self.current in ('Visitor','Mailing Address') else self.paper.get()
+        text=self.paper.get()
+        if self.current in ('Student Device','Docu Cam','Visitor','Mailing Address',TEXT_LABEL_CATEGORY):
+            name=stock_name(self.settings,self.current);dpi=203 if self.current in ('Student Device','Docu Cam',TEXT_LABEL_CATEGORY) else 300
+            text=name.replace(' x ',' × ')+f'  ·  {dpi} dpi'
         if self.current=='QR Generator':text=self.qr_paper.get()
         self.stock_hint.configure(text=text)
 
@@ -591,6 +603,7 @@ class Suite:
                 if issues:self.print_button.configure(state='disabled');self.status.configure(text='Correct or exclude incomplete batch rows before printing.')
         except (ValueError,OSError) as error:
             self.preview=None;self.photo=None;self.preview_label.configure(image='',text='Your label will appear here')
+            if self.current==TEXT_LABEL_CATEGORY:self.text_label_editor.draw(None)
             self.preview_message.configure(text=str(error) if isinstance(error,ValueError) else 'The label could not be rendered.')
             issues=self.required_issues()
             self.preview_message.configure(text='Please review:\n'+'\n'.join('• '+v for v in issues) if issues else self.preview_message.cget('text'))
@@ -638,6 +651,8 @@ class Suite:
         if self.current=='QR Generator':
             if hasattr(self,'inline_qr'):self.inline_qr.draw()
             return
+        if self.current==TEXT_LABEL_CATEGORY:
+            self.text_label_editor.draw(self.preview);return
         if not self.preview:return
         try:
             w=max(100,min(650,self.preview_label.winfo_width()-16));h=max(80,self.preview_host.winfo_height()-40)
@@ -658,7 +673,8 @@ class Suite:
                 if not messagebox.askyesno('Print mailing batch',f'Print {len(batch_texts)} mailing labels, {count} copies each ({len(batch_texts)*count} labels total)? Review the printer and roll before continuing.',parent=self.root):return
                 images=None
             else:images=self.make_images(all_visitors=True)
-            paper=(2,1) if category in ('Student Device','Docu Cam') else (3.4,2.3) if category in ('Visitor','Mailing Address') else {'4 x 6 in':(4,6),'Letter':(8.5,11),'A4':(8.27,11.69),'Printer default':None}[self.paper.get()]
+            selected_stock=stock_name(self.settings,category)
+            paper=PAPER_SIZES[selected_stock] if category in ('Student Device','Docu Cam','Visitor','Mailing Address',TEXT_LABEL_CATEGORY) else PAPER_SIZES[self.paper.get()]
             if category=='QR Generator':paper=qr.STOCKS[self.qr_paper.get()][0]
             inventory=None
             if category=='Docu Cam':
@@ -673,10 +689,10 @@ class Suite:
                         self.printer.submission_started=False;self.printer.debug={}
                         # Preflight every layout without retaining all bitmaps in memory.
                         for row,text in zip(batch_rows,batch_texts):
-                            try:render.family(self.api,text)
+                            try:render.stock_label(self.api,render.family(self.api,text),category,selected_stock)
                             except (ValueError,OSError) as exc:
                                 event(self.logs,'print_failed',error=exc);self.results.put(('not_sent',f'Source row {row} could not fit or render. Edit or exclude it, then retry.'));return
-                        job_images=render.ImageSequence(batch_texts,lambda text:render.family(self.api,text))
+                        job_images=render.ImageSequence(batch_texts,lambda text:render.stock_label(self.api,render.family(self.api,text),category,selected_stock))
                     self.printer.submit(name,job_images,count,paper)
                     log_failed=False
                     if inventory:
@@ -805,11 +821,15 @@ class Suite:
             categories=category_list.snapshot()
             if not any(categories['enabled'].values()):
                 messagebox.showwarning('Enabled categories','Keep at least one category enabled. Settings were not changed.',parent=d);return
-            next_settings={**self.settings,'order':categories['order'],'printers':categories['printers']}
+            next_settings={**self.settings,'order':categories['order'],'printers':categories['printers'],'stocks':categories['stocks']}
             next_settings['enabled']=categories['enabled']
             try:save_settings(self.settings_file,next_settings)
             except (OSError,ValueError) as e:event(self.logs,'settings_failed',error=e);messagebox.showerror('Settings','Settings were not changed. Check local write access.',parent=d);return
-            self.settings=next_settings;event(self.logs,'settings_saved');self.rebuild_navigation();d.destroy();self.select(self.current)
+            self.settings=next_settings;event(self.logs,'settings_saved')
+            self.paper.set(categories['stocks']['Shipping Label'])
+            if self.qr_paper.get()!=categories['stocks']['QR Generator']:
+                self.qr_paper.set(categories['stocks']['QR Generator']);self.inline_qr.reset()
+            self.rebuild_navigation();d.destroy();self.select(self.current)
         actions=ttk.Frame(d,padding=(12,10));actions.pack(side='bottom',fill='x')
         ttk.Button(actions,text='Save settings',style='Primary.TButton',command=save).pack(side='left');ttk.Button(actions,text='Cancel',command=d.destroy).pack(side='right')
         def reload_printers():

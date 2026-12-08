@@ -1,4 +1,4 @@
-# Label Suite — Python 3.0.33
+# Label Suite — Python 3.0.36
 
 Complete Windows x64 package with Python 3.14.10, Tcl/Tk, icons, source and optional Maintainer Publisher.
 
@@ -10,9 +10,9 @@ Do not run from inside the ZIP. GitHub's generated source archive does not inclu
 
 ## This release
 
-- QR controls use an arrow pad with a center-dot button and six editor alignment icons in two rows. Click the preview item, then use arrow keys for one-pixel movement; Shift+arrow moves ten pixels. Text inputs retain their own arrow-key behavior. Group alignment translates the QR, purpose and date together within that QR's area, preserving spacing.
-- Excluded mailing rows are red, including the selected row and after editing. Match columns reuses the current imported table and selected mapping; it does not ask for the source file again. It becomes available after importing and stays optional when columns match automatically.
-- Named QR layouts save in the installation folder under Layouts/QR. Load layout shows the saved layouts with their sizes and QR counts, with an option to import an older local JSON layout. Repair/Update preserves saved layouts.
+The **2×1 Label Editor** now has a draggable text block directly in the label preview. Click the outlined text, then drag it or use arrow keys for one-label-pixel movement; Shift+arrow moves ten pixels. Text-entry arrow keys continue to edit the text normally. Dragging is clamped to the label's safe margins without cropping or resizing the text. Reset position restores centered placement. Font, bold, Auto fit and alignment controls remain available; choosing an alignment clears the manual offset.
+
+The preview and print job use the same positioned monochrome bitmap. The blue selection guide is a canvas overlay and is never printed. Movement reuses the existing glyph rendering for responsiveness. Position stays with the open label after printing and category switches; label text and position are not written to diagnostics or persistent files.
 
 ## Features implemented
 
@@ -22,12 +22,13 @@ Do not run from inside the ZIP. GitHub's generated source archive does not inclu
 - Visitor: individual/batch names and label preview.
 - Shipping Label: paste a screenshot or open a local image; rotation and remembered paper size.
 - QR Generator: one/two independent Website or Wi-Fi codes, purpose/free-text Date, show/hide password, draggable layout, explicit item selection, box/font controls, group movement and saved geometry templates. QR size is remembered.
+- 2×1 Label Editor: free-form multiline text, draggable live preview, keyboard nudging, reset position, font size/bold, horizontal/vertical alignment and readable auto fit on fixed 2×1 stock.
 
 QR URLs are never fetched. Wi-Fi credentials are encoded into exported/printed QR codes and remain readable by anyone with those codes. They are not stored in geometry templates or diagnostics. Layout templates save only geometry, fonts, paper size and QR count.
 
 ## Settings
 
-**Categories & printers** combines category order, visibility and printer defaults. Drag rows to reorder, select a row to toggle Enabled/Disabled and choose its printer. Enabled rows are green; disabled rows red. Save applies the draft, Cancel discards it. At least one category stays enabled. Paper-size choices are saved separately for Shipping Label and QR Generator.
+**Categories & printers** combines category order, visibility and printer defaults. Drag rows to reorder, select a row to toggle Enabled/Disabled and choose its printer. Enabled rows are green; disabled rows red. Save applies the draft, Cancel discards it. At least one category stays enabled. Default label size is saved per category; the 2×1 Label Editor is fixed at 2×1 inches. Shipping Label and QR Generator also keep their in-category size selectors synchronized with Settings. Supported standard label stocks are 2 x 1 in, 3.4 x 2.3 in, 4 x 6 in and Printer default; Shipping Label offers 4 x 6 in, Letter, A4 and Printer default.
 
 **Updates** checks when opened and offers one Update action when a newer published stable release is available. It downloads/verifies, closes the suite, shows installation progress and reopens. Unsaved label entries are cleared.
 

@@ -209,9 +209,10 @@ class Surface:
         brush=self.api.check(self.api.CreateSolidBrush(0))
         try:self.api.FillRect(self.dc,C.byref(RECT(x,y,x+w,y+h)),brush)
         finally:self.api.DeleteObject(brush)
-    def text(self,text,x,y,w,h,pixels=28,bold=False,align='center',wrap=False,smooth=True,fit=True):
+    def text(self,text,x,y,w,h,pixels=28,bold=False,align='center',wrap=False,smooth=True,fit=True,valign='middle'):
         if not text or len(text)>4000 or any(ord(c)<32 and c not in '\n\t' for c in text):raise ValueError('Label text is empty or too long.')
-        flags=0x800 | (1 if align=='center' else 0) | (0x10 if wrap else 0x20)
+        if align not in ('left','center','right') or valign not in ('top','middle','bottom'):raise ValueError('Invalid text alignment.')
+        flags=0x800 | (1 if align=='center' else 2 if align=='right' else 0) | (0x10 if wrap else 0x20)
         for size in (range(pixels,11,-1) if fit else (pixels,)):
             font=self.api.check(self.api.CreateFontW(-size,0,0,0,700 if bold else 400,0,0,0,1,0,0,4 if smooth else 3,0,'Arial'))
             old=self.api.SelectObject(self.dc,font)
@@ -219,7 +220,7 @@ class Surface:
                 measured=RECT(0,0,w,0)
                 self.api.DrawTextW(self.dc,text,-1,C.byref(measured),flags|0x400)
                 if measured.right<=w and measured.bottom<=h:
-                    top=y+(h-measured.bottom)//2
+                    top=y if valign=='top' else y+h-measured.bottom if valign=='bottom' else y+(h-measured.bottom)//2
                     self.api.DrawTextW(self.dc,text,-1,C.byref(RECT(x,top,x+w,y+h)),flags)
                     return
             finally:self.api.SelectObject(self.dc,old);self.api.DeleteObject(font)

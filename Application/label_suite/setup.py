@@ -27,6 +27,14 @@ CLOSE_EVENT=r'Local\DKJALabelSuite.Close'
 class SetupNeedsAttention(ValueError):
     """Fixed, non-personal setup message safe to display in the activity log."""
 
+def prepare_working_directory(package,destination):
+    """Detach setup from an inherited installed cwd before starting any workers."""
+    package=local(package);destination=local(destination)
+    runtime=local(Path(sys.executable).absolute())
+    if package==destination or destination in package.parents or destination in runtime.parents:
+        raise SetupNeedsAttention('Run Repair/Update from a fully extracted installer outside the installed Label Suite folder. No application files were replaced.')
+    os.chdir(package)
+
 @contextmanager
 def setup_lock(api,notify=lambda text:None,seconds=60):
     lock=Mutex(api,SETUP_LOCK);deadline=time.monotonic()+seconds;reported=False
@@ -73,6 +81,7 @@ def verify_package(root, progress=lambda value:None):
     manifest=json.loads(local(root/'MANIFEST.json').read_text(encoding='utf-8'))
     if manifest.get('version')!=VERSION:raise ValueError('Package version mismatch.')
     expected=manifest['files']
+    if any(name.casefold().startswith('layouts/') for name in expected):raise ValueError('User layouts cannot be included in a release manifest.')
     actual={p.relative_to(root).as_posix() for p in root.rglob('*') if p.is_file() and p.relative_to(root).as_posix() not in ('MANIFEST.json','INSTALL-ID')}
     if actual!=set(expected):raise ValueError('Package file list differs from its manifest.')
     for index,(name,digest) in enumerate(expected.items(),1):
@@ -143,12 +152,13 @@ def registry_restore(snapshot):
 
 
 def install(root, notify=lambda text:None, progress=lambda value:None, components=None):
-    root=local(root);api=API();destination=local(known('data')/'Programs'/'DKJA'/'Label Suite')
+    root=local(root);destination=local(known('data')/'Programs'/'DKJA'/'Label Suite')
+    prepare_working_directory(root,destination)
     if components is None:
         components=installed_components(destination)
         if not any(components.values()):components={'suite':True,'publisher':False}
     components=checked_selection(components)
-    if root==destination:raise ValueError('Run installation from the extracted bundle, not the installed folder.')
+    api=API()
     log=data_path('Diagnostics');stage=local(str(destination)+'.build-'+uuid.uuid4().hex)
     metadata={};old_registry=None;restore_ready=False;phase=0
     def rollback():
@@ -209,6 +219,9 @@ def install(root, notify=lambda text:None, progress=lambda value:None, component
             notify('Copying application and private runtime…');shutil.copytree(root,stage,copy_function=copy_file)
             phase=5;event(log,'install_phase',phase=phase);notify('Verifying copied file checksums…');verify_package(stage,lambda v:progress(60+v*20))
             notify('Applying the selected application components…');stage_components(stage,components);verify_package(stage)
+            from .saved_layouts import preserve
+            notify('Preserving saved QR layouts…')
+            preserve(data_path('RetainedLayouts'),stage);preserve(destination,stage)
             phase=7;event(log,'install_phase',phase=phase);progress(85)
             with nullcontext():  # App lock is already held by shutdown until setup finishes.
                 def apply():
@@ -235,7 +248,7 @@ def install(root, notify=lambda text:None, progress=lambda value:None, component
                         if previous.exists():previous.unlink()
                     if not (destination/'app.pyw').is_file():raise OSError('Launcher verification failed.')
                 notify('Updating files, shortcuts and uninstall registration…')
-                phase=8;event(log,'install_phase',phase=phase);clean=deploy(stage,destination,apply,rollback)
+                phase=8;event(log,'install_phase',phase=phase);clean=deploy(stage,destination,apply,rollback,notify)
                 pending.update(state='committed',committed_id=local(destination/'INSTALL-ID').read_text(encoding='ascii').strip())
                 atomic_bytes(data_path('PendingInstall.json'),json.dumps(pending).encode())
                 event(log,'install_done',phase=0 if clean else 1);progress(100)
@@ -272,7 +285,7 @@ def uninstall(root, confirm=True, notify=lambda text:None, progress=lambda value
             shutil.copytree(tree(root/'Runtime'),helper/'Runtime');notify('Removal runtime copied. Preparing cleanup…');progress(70)
             shutil.copytree(tree(source/'label_suite'),helper/'label_suite')
             atomic_bytes(helper/'cleanup.pyw',local(source/'cleanup.pyw').read_bytes())
-            subprocess.Popen([str(helper/'Runtime'/'pythonw.exe'),'-I','-B',str(helper/'cleanup.pyw'),str(root),instance],creationflags=subprocess.CREATE_NO_WINDOW,close_fds=True)
+            subprocess.Popen([str(helper/'Runtime'/'pythonw.exe'),'-I','-B',str(helper/'cleanup.pyw'),str(root),instance],cwd=str(helper),creationflags=subprocess.CREATE_NO_WINDOW,close_fds=True)
         notify('Removal helper launched.');progress(100)
         # The helper rechecks INSTALL-ID under the full setup lock. A newer install is never removed.
     finally:
@@ -289,7 +302,7 @@ def removal_command(cmd):
 def cleanup(root,instance,helper):
     import tkinter as tk
     from tkinter import messagebox
-    helper=tree(helper);root=local(root);api=API();log=data_path('Diagnostics')
+    helper=tree(helper);root=local(root);os.chdir(helper);api=API();log=data_path('Diagnostics')
     from .installer_ui import ProgressWindow
     ui=ProgressWindow('Remove Label Suite')
     def operation(notify,progress):
@@ -300,6 +313,8 @@ def cleanup(root,instance,helper):
                     raise ValueError('Installation changed during removal handoff; no files removed.')
                 event(log,'uninstall_begin');progress(15)
                 with closed_application(api,root,notify):
+                    from .saved_layouts import preserve
+                    notify('Retaining saved QR layouts with user data…');preserve(root,data_path('RetainedLayouts'))
                     notify('Removing application and private runtime…');progress(35)
                     # Parent uninstaller can retain a DLL briefly. Retry while keeping both locks.
                     import time
@@ -331,5 +346,5 @@ def cleanup(root,instance,helper):
         atomic_bytes(script,text.encode('utf-8'))
         env=dict(os.environ,LS_HELPER_CACHE=str(helper),LS_HELPER_SCRIPT=str(script),LS_SYSTEM=str(api.system('cmd.exe').parent))
         startup=subprocess.STARTUPINFO();startup.dwFlags|=subprocess.STARTF_USESHOWWINDOW;startup.wShowWindow=0
-        subprocess.Popen(removal_command(api.system('cmd.exe')),executable=str(api.system('cmd.exe')),env=env,startupinfo=startup,creationflags=subprocess.CREATE_NEW_CONSOLE,close_fds=True)
+        subprocess.Popen(removal_command(api.system('cmd.exe')),executable=str(api.system('cmd.exe')),cwd=str(local(helper.parent)),env=env,startupinfo=startup,creationflags=subprocess.CREATE_NEW_CONSOLE,close_fds=True)
         api.shutdown()

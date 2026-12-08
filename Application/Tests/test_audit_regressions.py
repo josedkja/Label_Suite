@@ -42,10 +42,10 @@ class AuditRegressions(unittest.TestCase):
         instances=[]
         class UI:
             def __init__(self,**kw):
-                instances.append(self);self.result_text=Mock();self.outcome=Mock();self.root=Mock();self.root.after.side_effect=lambda delay,fn:fn();self.finished=None;self.dismiss=Mock()
+                instances.append(self);self.result_text=Mock();self.set_result=Mock();self.outcome=Mock();self.root=Mock();self.root.after.side_effect=lambda delay,fn:fn();self.finished=None;self.dismiss=Mock()
             def start(self,job,success):job(Mock(),Mock());self.finished()
             def run(self):pass
-        with tempfile.TemporaryDirectory() as folder,patch('label_suite.installer_ui.ProgressWindow',UI),patch.object(runner,'known',return_value=Path(folder)),patch.object(runner,'data_path',return_value=Path(folder)),patch.object(runner,'installed_components',return_value={'suite':True,'publisher':False}),patch.object(runner,'install'),patch.object(runner,'reopen',side_effect=OSError()),patch.object(runner,'event',side_effect=ValueError()):
+        with tempfile.TemporaryDirectory() as folder,patch('label_suite.installer_ui.ProgressWindow',UI),patch('label_suite.setup.prepare_working_directory'),patch.object(runner,'known',return_value=Path(folder)),patch.object(runner,'data_path',return_value=Path(folder)),patch.object(runner,'installed_components',return_value={'suite':True,'publisher':False}),patch.object(runner,'install'),patch.object(runner,'reopen',side_effect=OSError()),patch.object(runner,'event',side_effect=ValueError()):
             (Path(folder)/'Programs/DKJA/Label Suite').mkdir(parents=True);runner.main(Path(folder)/'source')
             self.assertEqual(instances[0].outcome.configure.call_args.kwargs['text'],'Needs attention');instances[0].dismiss.assert_not_called()
     def test_multiple_worksheets_choose_before_data_read(self):

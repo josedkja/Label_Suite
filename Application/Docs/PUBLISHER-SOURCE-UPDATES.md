@@ -1,6 +1,6 @@
-# Publisher source updates — 3.0.28
+# Publisher source updates — 3.0.33
 
-Use the full Windows ZIP with Publisher 3.0.28 or newer. Publisher validates it, updates managed source on the configured repository's initialized default branch, then creates and uploads a stable release targeting the resulting source commit. The default branch must permit the authenticated maintainer's normal commits. Fine-grained Contents read/write remains required. GitHub workflow files are never changed by this feature.
+Use the full Windows ZIP with Publisher 3.0.33 or newer for the current user-layout privacy checks. Publisher validates it, updates managed source on the configured repository's initialized default branch, then creates and uploads a stable release targeting the resulting source commit. The default branch must permit the authenticated maintainer's normal commits. Fine-grained Contents read/write remains required. GitHub workflow files are never changed by this feature.
 
 ## Review and publish
 1. Update the optional Publisher using the full installer. If already installed, Repair/Update retains and updates it. For a new Publisher installation, explicitly check Maintainer Publisher.
@@ -22,3 +22,5 @@ Source updates and release creation/upload/publication are separate GitHub opera
 Mocked API tests cover managed source extraction, runtime/workflow exclusions, versioned README, manifest hashes, preserved unrelated paths, default-branch commits without force, concurrent-edit rejection, hostile source-marker rejection, checksum-before-publication behavior and existing-version protection. Real authenticated GitHub writes, branch protection, credential unlock, commit/tag correspondence and asset download must be tested in the intended repository. No live publication was performed while creating this release.
 
 API design references: [Git trees](https://docs.github.com/en/rest/git/trees), [Git references](https://docs.github.com/en/rest/git/refs), [Releases](https://docs.github.com/en/rest/releases/releases).
+
+Saved Layouts/QR user files are excluded from repository source and are rejected as release-manifest entries. Build from clean source; the builder omits the source tree's Layouts folder.

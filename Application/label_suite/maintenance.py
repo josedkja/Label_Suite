@@ -109,7 +109,7 @@ def confirm_install(package):
         if not lock.acquire(0):return False
         identity=read_small(package/'INSTALL-ID').decode('ascii').strip()
         if not re.fullmatch('[a-f0-9]{32}',identity):return False
-        verify_application(package,VERSION)
+        verify_application(package,VERSION,allow_layouts=True)
         if read_small(package/'INSTALL-ID').decode('ascii').strip()!=identity:return False
         atomic_bytes(data_path('VerifiedInstall.json'),json.dumps({'version':VERSION,'install_id':identity}).encode())
         pending_path=data_path('PendingInstall.json')
@@ -148,7 +148,7 @@ def clear_previous_folders(api):
         try:
             path=local(path)
             if runtime_busy(path):continue
-            obj=json.loads(read_small(path/'MANIFEST.json',4*1024*1024));verify_application(path,obj['version'])
+            obj=json.loads(read_small(path/'MANIFEST.json',4*1024*1024));verify_application(path,obj['version'],allow_layouts=True)
             lock=Mutex(api,SETUP_LOCK)
             try:
                 if lock.acquire(0) and healthy_install() and not runtime_busy(path):shutil.rmtree(tree(path))

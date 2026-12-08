@@ -1,4 +1,4 @@
-# Label Suite — Python 3.0.30
+# Label Suite — Python 3.0.33
 
 Complete Windows x64 package with Python 3.14.10, Tcl/Tk, icons, source and optional Maintainer Publisher.
 
@@ -7,6 +7,12 @@ Complete Windows x64 package with Python 3.14.10, Tcl/Tk, icons, source and opti
 Extract the entire ZIP to a local folder and run **Label_Suite_Installer.cmd**. Choose **Install**, **Repair/Update**, or **Remove**. Maintainer Publisher starts unchecked; existing installed components are retained during repair/update. Run Label Suite is available when installed. Setup is per-user and requests no administrator elevation. Printer drivers must already be installed.
 
 Do not run from inside the ZIP. GitHub's generated source archive does not include Runtime and cannot install the suite.
+
+## This release
+
+- QR controls use an arrow pad with a center-dot button and six editor alignment icons in two rows. Click the preview item, then use arrow keys for one-pixel movement; Shift+arrow moves ten pixels. Text inputs retain their own arrow-key behavior. Group alignment translates the QR, purpose and date together within that QR's area, preserving spacing.
+- Excluded mailing rows are red, including the selected row and after editing. Match columns reuses the current imported table and selected mapping; it does not ask for the source file again. It becomes available after importing and stays optional when columns match automatically.
+- Named QR layouts save in the installation folder under Layouts/QR. Load layout shows the saved layouts with their sizes and QR counts, with an option to import an older local JSON layout. Repair/Update preserves saved layouts.
 
 ## Features implemented
 
@@ -17,7 +23,7 @@ Do not run from inside the ZIP. GitHub's generated source archive does not inclu
 - Shipping Label: paste a screenshot or open a local image; rotation and remembered paper size.
 - QR Generator: one/two independent Website or Wi-Fi codes, purpose/free-text Date, show/hide password, draggable layout, explicit item selection, box/font controls, group movement and saved geometry templates. QR size is remembered.
 
-QR URLs are never fetched. Wi-Fi credentials are encoded into exported/printed QR codes and remain readable by anyone with those codes. They are not stored in geometry templates or diagnostics. The proposed newer arrow-pad/alignment design remains preview-only.
+QR URLs are never fetched. Wi-Fi credentials are encoded into exported/printed QR codes and remain readable by anyone with those codes. They are not stored in geometry templates or diagnostics. Layout templates save only geometry, fonts, paper size and QR count.
 
 ## Settings
 
@@ -31,7 +37,7 @@ QR URLs are never fetched. Wi-Fi credentials are encoded into exported/printed Q
 
 Recovery files are temporary protection during installation, not a permanent version archive. Once the new installed application starts and passes full file verification, managed old recovery copies, completed update packages and verified previous-version folders are removed. In-use runtimes and newer/uncompleted downloads are protected. Failed/unverified installations retain recovery. Locked cleanup targets are retried later. User-downloaded ZIPs outside managed application folders are not deleted.
 
-Settings, print inventory, publishing credentials, exported labels and saved layouts are never cleanup targets. Uninstall retains user data and does not revoke the saved GitHub token.
+Settings, print inventory, publishing credentials, exported labels and saved layouts are never cleanup targets. Uninstall retains user data and does not revoke the saved GitHub token. Before deleting the installation it copies saved layouts into the per-user RetainedLayouts folder; a later installation restores them. The installed layout folder is `%LOCALAPPDATA%\Programs\DKJA\Label Suite\Layouts\QR`. Retained copies are under `%LOCALAPPDATA%\DKJALabelSuite\RetainedLayouts\Layouts\QR`.
 
 ## Publishing
 

@@ -102,14 +102,17 @@ def safe_name(name):
     return p
 
 
-def verify_application(root,number,progress=lambda value:None):
+def verify_application(root,number,progress=lambda value:None,allow_layouts=False):
     version(number);root=tree(root);manifest=local(root/'MANIFEST.json')
     if manifest.stat().st_size>4*1024*1024:raise UpdateError('Package manifest exceeds limits.')
     obj=json.loads(manifest.read_text(encoding='utf-8'))
     if not isinstance(obj,dict):raise UpdateError('Invalid package manifest.')
     files=obj.get('files')
     if obj.get('version')!=number or not isinstance(files,dict) or not 0<len(files)<MAX_FILES:raise UpdateError('Package version or manifest is invalid.')
-    actual={p.relative_to(root).as_posix() for p in root.rglob('*') if p.is_file() and p.relative_to(root).as_posix() not in ('MANIFEST.json','INSTALL-ID')}
+    if any(name.casefold().startswith('layouts/') for name in files):raise UpdateError('User layouts cannot be included in a release manifest.')
+    from .saved_layouts import user_files
+    data={p.relative_to(root).as_posix() for p in user_files(root)} if allow_layouts else set()
+    actual={p.relative_to(root).as_posix() for p in root.rglob('*') if p.is_file() and p.relative_to(root).as_posix() not in {'MANIFEST.json','INSTALL-ID'}|data}
     if actual!=set(files) or not REQUIRED<=set(files):raise UpdateError('The complete application/runtime package is required.')
     for index,(name,digest) in enumerate(files.items(),1):
         safe_name(name)
@@ -178,11 +181,13 @@ def snapshot(package,notify=lambda text:None):
     if not manifest.is_file() or manifest.stat().st_size>4*1024*1024:raise UpdateError('Installed manifest is unavailable; use your saved offline installer for recovery.')
     obj=json.loads(manifest.read_text(encoding='utf-8'))
     if not isinstance(obj,dict) or 'version' not in obj:raise UpdateError('Installed manifest is invalid; keep the previous offline installer.')
-    number=obj['version'];verify_application(package,number)
+    number=obj['version'];verify_application(package,number,allow_layouts=True)
     folder=data_path('Recovery')/uuid.uuid4().hex;folder.mkdir(parents=True);target=folder/'Application'
     try:
         notify('Saving the installed version as a local recovery copy…')
-        shutil.copytree(package,target,ignore=shutil.ignore_patterns('INSTALL-ID','__pycache__','*.pyc'))
+        def omit(folder,names):
+            return [n for n in names if n in ('INSTALL-ID','__pycache__') or n.endswith('.pyc') or folder==str(package) and n=='Layouts']
+        shutil.copytree(package,target,ignore=omit)
         verify_application(target,number)
         from .maintenance import mark
         mark(target)
@@ -215,4 +220,4 @@ def launch(package,silent=False,number=None):
     entry=local(package/('silent_update.pyw' if silent else 'install.pyw'))
     if silent and not entry.is_file():raise UpdateError('This release does not support automatic installation. Use the offline installer.')
     # A regular per-user process; never runas, ShellExecute or an elevation broker.
-    return subprocess.Popen([str(local(package/'Runtime/pythonw.exe')),'-I','-B',str(entry)],creationflags=subprocess.CREATE_NO_WINDOW,close_fds=True)
+    return subprocess.Popen([str(local(package/'Runtime/pythonw.exe')),'-I','-B',str(entry)],cwd=str(package),creationflags=subprocess.CREATE_NO_WINDOW,close_fds=True)

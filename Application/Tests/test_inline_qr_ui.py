@@ -11,15 +11,17 @@ from label_suite.qr_layout_ui import InlineQR
 
 class Widget:
     def __init__(self,parent=None,**kw):
-        self.parent=parent;self.children=[];self.packed=False
+        self.parent=parent;self.children=[];self.packed=False;self.options=kw;self.grid_options=None;self.bindings={}
         if isinstance(parent,Widget):parent.children.append(self)
     def pack(self,**kw):
         if 'before' in kw:assert kw['before'].parent is self.parent,'Invalid pack sibling'
         self.packed=True
     def pack_forget(self):self.packed=False
+    def grid(self,**kw):self.grid_options=kw
+    def focus_set(self):pass
     def configure(self,**kw):pass
     def state(self,*args):pass
-    def bind(self,*args):pass
+    def bind(self,event,callback,*args):self.bindings[event]=callback
     def add(self,page,**kw):pass
     def hide(self,page):pass
     def winfo_children(self):return self.children
@@ -32,11 +34,21 @@ class InlineConstruction(unittest.TestCase):
             for name in ('Frame','Label','Entry','Combobox','Notebook','Button','Radiobutton','Checkbutton','Spinbox'):
                 stack.enter_context(patch('label_suite.qr_layout_ui.ttk.'+name,Widget))
             stack.enter_context(patch('label_suite.qr_layout_ui.tk.Canvas',Widget))
+            stack.enter_context(patch('label_suite.qr_layout_ui.tk.PhotoImage'))
             stack.enter_context(patch('label_suite.qr_layout_ui.tk.Toplevel',side_effect=AssertionError('No designer windows allowed')))
             for name in ('StringVar','IntVar','BooleanVar'):
                 original=getattr(tk,name)
                 stack.enter_context(patch('label_suite.qr_layout_ui.tk.'+name,lambda _original=original,**kw:_original(master=interp,**kw)))
             editor=InlineQR(suite,parent)
+            def descendants(widget):
+                return [widget]+[item for child in widget.children for item in descendants(child)]
+            controls={w.options.get('text'):w for w in descendants(editor.tools) if w.options.get('text') in ('↑','←','●','→','↓')}
+            for text,position in (('↑',(0,1)),('←',(1,0)),('●',(1,1)),('→',(1,2)),('↓',(2,1))):
+                self.assertEqual((controls[text].grid_options['row'],controls[text].grid_options['column']),position)
+            for index,action in enumerate(('left','center','right','top','middle','bottom')):
+                button=next(w for w in descendants(editor.tools) if w.options.get('text')=='Align '+action)
+                self.assertEqual((button.grid_options['row'],button.grid_options['column']),(index//3,index%3));self.assertIn('image',button.options)
+            self.assertIn('<KeyPress>',editor.canvas.bindings)
             web,wifi,_,password=editor.groups[0]
             self.assertTrue(web.packed);self.assertFalse(wifi.packed)
             editor.inputs[0]['kind'].set('Wi-Fi');self.assertFalse(web.packed);self.assertTrue(wifi.packed)

@@ -8,6 +8,8 @@ from label_suite import silent_update as s,updates
 from label_suite.update_ui import UpdatePanel
 
 class SilentUpdateTests(unittest.TestCase):
+    def setUp(self):
+        cwd=patch("label_suite.setup.prepare_working_directory");cwd.start();self.addCleanup(cwd.stop)
     def test_headless_launcher_requires_helper_and_no_shell(self):
         with tempfile.TemporaryDirectory() as folder,patch.object(updates.subprocess,'CREATE_NO_WINDOW',0,create=True),patch.object(updates.subprocess,'Popen') as launch:
             root=Path(folder)
@@ -20,26 +22,26 @@ class SilentUpdateTests(unittest.TestCase):
             manifest=json.loads((root/'MANIFEST.json').read_text());manifest['files']['silent_update.pyw']=hashlib.sha256(b'').hexdigest();(root/'MANIFEST.json').write_text(json.dumps(manifest))
             updates.launch(root,silent=True)
             args,kw=launch.call_args
-            self.assertEqual(args[0],[str(root/'Runtime/pythonw.exe'),'-I','-B',str(root/'silent_update.pyw')]);self.assertNotIn('shell',kw)
+            self.assertEqual(args[0],[str(root/'Runtime/pythonw.exe'),'-I','-B',str(root/'silent_update.pyw')]);self.assertNotIn('shell',kw);self.assertEqual(kw['cwd'],str(root))
 
     def test_install_progress_finishes_before_restart(self):
         order=[]
         class UI:
             def __init__(self,**kw):
-                self.result_text=Mock();self.outcome=Mock();self.root=Mock();self.root.after.side_effect=lambda delay,fn:fn();self.finished=None;self.dismiss=Mock()
+                self.result_text=Mock();self.set_result=Mock();self.outcome=Mock();self.root=Mock();self.root.after.side_effect=lambda delay,fn:fn();self.finished=None;self.dismiss=Mock()
             def start(self,job,success):
                 job(lambda text:order.append('log'),lambda value:order.append('progress'));self.finished()
             def run(self):pass
         with tempfile.TemporaryDirectory() as folder,patch('label_suite.installer_ui.ProgressWindow',UI),patch.object(s,'known',return_value=Path(folder)),patch.object(s,'data_path',return_value=Path(folder)),patch.object(s,'installed_components',return_value={'suite':True,'publisher':True}),patch.object(s,'install',side_effect=lambda root,notify,progress:(notify('copy'),progress(100),order.append('installed'))) as install,patch.object(s,'reopen',side_effect=lambda d:order.append('reopened')):
             destination=Path(folder)/'Programs/DKJA/Label Suite';destination.mkdir(parents=True)
-            s.main(Path(folder)/'package')
+            (Path(folder)/'package').mkdir();s.main(Path(folder)/'package')
             self.assertEqual(order,['log','progress','installed','reopened']);self.assertNotIn('components',install.call_args.kwargs)
 
     def test_failure_stays_visible_and_attempts_reopen(self):
         instances=[]
         class UI:
             def __init__(self,**kw):
-                instances.append(self);self.result_text=Mock();self.outcome=Mock();self.root=Mock();self.root.after.side_effect=lambda delay,fn:fn();self.finished=None;self.dismiss=Mock()
+                instances.append(self);self.result_text=Mock();self.set_result=Mock();self.outcome=Mock();self.root=Mock();self.root.after.side_effect=lambda delay,fn:fn();self.finished=None;self.dismiss=Mock()
             def start(self,job,success):
                 try:job(Mock(),Mock())
                 except OSError:self.outcome.configure(text='Failed')
@@ -47,10 +49,26 @@ class SilentUpdateTests(unittest.TestCase):
             def run(self):pass
         with tempfile.TemporaryDirectory() as folder,patch('label_suite.installer_ui.ProgressWindow',UI),patch.object(s,'known',return_value=Path(folder)),patch.object(s,'data_path',return_value=Path(folder)),patch.object(s,'installed_components',return_value={'suite':True,'publisher':False}),patch.object(s,'install',side_effect=OSError('private-path')),patch.object(s,'reopen') as reopen:
             destination=Path(folder)/'Programs/DKJA/Label Suite';destination.mkdir(parents=True)
-            s.main(Path(folder)/'package');reopen.assert_called_once_with(destination)
+            (Path(folder)/'package').mkdir();s.main(Path(folder)/'package');reopen.assert_called_once_with(destination)
             ui=instances[0];ui.dismiss.assert_not_called()
-            self.assertNotIn('private-path',ui.result_text.configure.call_args.kwargs['text'])
-            self.assertIn('failed',ui.result_text.configure.call_args.kwargs['text'])
+            self.assertNotIn('private-path',ui.set_result.call_args.args[0])
+            self.assertIn('failed',ui.set_result.call_args.args[0])
+
+    def test_failed_restart_does_not_erase_the_original_failure(self):
+        instances=[]
+        class UI:
+            def __init__(self,**kw):
+                instances.append(self);self.set_result=Mock();self.outcome=Mock();self.root=Mock();self.root.after.side_effect=lambda delay,fn:fn();self.finished=None;self.dismiss=Mock();self.final_report=''
+            def start(self,job,success):
+                try:job(Mock(),Mock())
+                except OSError:self.final_report='Windows code 32. Last activity: Releasing installation folder.'
+                self.finished()
+            def run(self):pass
+        with tempfile.TemporaryDirectory() as folder,patch('label_suite.installer_ui.ProgressWindow',UI),patch.object(s,'known',return_value=Path(folder)),patch.object(s,'data_path',return_value=Path(folder)),patch.object(s,'installed_components',return_value={'suite':True,'publisher':False}),patch.object(s,'install',side_effect=OSError('private-path')),patch.object(s,'reopen',side_effect=OSError('private-path')),patch.object(s,'event'):
+            (Path(folder)/'Programs/DKJA/Label Suite').mkdir(parents=True);(Path(folder)/'package').mkdir();s.main(Path(folder)/'package')
+            ui=instances[0];text=ui.set_result.call_args.args[0]
+            self.assertIn('Windows code 32',text);self.assertIn('Releasing installation folder',text);self.assertNotIn('private-path',text)
+            self.assertEqual(ui.outcome.configure.call_args.kwargs['text'],'Failed');ui.dismiss.assert_not_called()
 
     def test_handoff_waits_for_printing_then_launches_without_shell(self):
         window=Mock();window.closed=False;window.suite.busy=True

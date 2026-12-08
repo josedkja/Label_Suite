@@ -47,6 +47,7 @@ def inspect_package(path):
         if actual!=expected or not REQUIRED<=set(files):raise PublishError('The complete source and runtime must match the manifest.')
         for name,digest in files.items():
             safe_name(name)
+            if name.casefold().startswith('layouts/'):raise PublishError('Saved user layouts cannot be published in a release.')
             if Path(name).suffix.lower() in ('.ps1','.vbs'):raise PublishError('Legacy scripts cannot be published.')
             with z.open(prefix+name) as stream:
                 if hashlib.file_digest(stream,'sha256').hexdigest()!=digest:raise PublishError('A package file checksum is invalid.')

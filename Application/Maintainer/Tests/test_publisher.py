@@ -39,6 +39,17 @@ class PublisherTests(unittest.TestCase):
             with zipfile.ZipFile(p.path,'w') as z:
                 for n,d in values.items():z.writestr(n,d)
             with self.assertRaises(publish.PublishError):publish.inspect_package(p.path)
+    def test_saved_user_layouts_cannot_be_published_even_with_valid_hashes(self):
+        from label_suite import qr_layout
+        with tempfile.TemporaryDirectory() as folder:
+            package=self.package(Path(folder))
+            with zipfile.ZipFile(package.path) as z:values={n:z.read(n) for n in z.namelist()}
+            name='Layouts/QR/Private layout.json';data=qr_layout.dump_template('2 x 1 in',1,qr_layout.defaults('2 x 1 in'))
+            manifest=json.loads(values['Label-Suite/Application/MANIFEST.json']);manifest['files'][name]=hashlib.sha256(data).hexdigest()
+            values['Label-Suite/Application/MANIFEST.json']=json.dumps(manifest).encode();values['Label-Suite/Application/'+name]=data
+            with zipfile.ZipFile(package.path,'w') as z:
+                for path,raw in values.items():z.writestr(path,raw)
+            with self.assertRaisesRegex(publish.PublishError,'user layouts'):publish.inspect_package(package.path)
     def test_token_cannot_follow_authenticated_redirect(self):
         with self.assertRaises(publish.PublishError):publish.NoRedirect().redirect_request(None,None,None,None,None,None)
     def test_credential_is_not_forwarded_to_foreign_repository(self):

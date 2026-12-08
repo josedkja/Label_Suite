@@ -19,3 +19,11 @@ Automatic rollback/recovery remains available when installation fails. There is 
 ## Trust and Publisher
 
 Checksums provide integrity, not independent signing. Protect the maintainer account, scope/expire tokens and perform Windows acceptance. Live repository permissions and branch protection are not changed by the installed updater. Publisher can update managed source and publish releases; see [Publisher source updates](PUBLISHER-SOURCE-UPDATES.md). Source commits and release publication are separate transactions.
+
+## Working folders and sharing locks
+
+The updater explicitly starts helpers in their verified package folder. Both graphical setup entry points also detach from any inherited installed working directory before starting workers, so older clients can launch this release safely. Running the installer from inside the installed target or with that target's runtime is rejected. Directory activation retries only Windows sharing/lock errors 32 and 33 for at most 15 seconds; access-denied errors are not bypassed. If activation fails, metadata remains untouched or rolls back with the previous folder. Logs use fixed stage messages and error codes rather than raw paths.
+
+## Saved QR layouts
+
+Installation-local Layouts/QR JSON files are mutable user data. Only bounded, plain local JSON files in that exact folder are exempt from installed program-file verification. Program files remain fully verified; downloaded and published releases cannot include user layouts in their manifests. Updates merge retained layouts and the current installation's layouts into the verified stage after code verification, then atomically deploy the combined tree. Rollback restores the original tree. Recovery runtime packages omit layouts and user names; removal separately copies layouts to per-user RetainedLayouts, and a later installation restores them. Layouts are never version-cache cleanup targets.

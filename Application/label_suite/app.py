@@ -830,7 +830,7 @@ class Suite:
         def remove():
             runtime=local(Path(sys.executable).with_name('pythonw.exe'));script=local(self.package/'uninstall.pyw')
             if not runtime.is_file():messagebox.showerror('Uninstall','Use the installed application to uninstall.',parent=d);return
-            subprocess.Popen([str(runtime),'-I','-B',str(script)],creationflags=subprocess.CREATE_NO_WINDOW,close_fds=True);d.destroy()
+            subprocess.Popen([str(runtime),'-I','-B',str(script)],cwd=str(self.package),creationflags=subprocess.CREATE_NO_WINDOW,close_fds=True);d.destroy()
         ttk.Button(support,text='Uninstall Label Suite…',command=remove).pack(fill='x',pady=4)
         ttk.Label(support,text=f'Version {VERSION}. Diagnostics include event codes and numeric print measurements. Network printer queues are allowed; network file paths are blocked.',wraplength=390).pack(anchor='w',pady=8)
 

@@ -66,8 +66,9 @@ class LayoutTests(unittest.TestCase):
 
     def test_automatic_mailing_import_skips_matching_dialog(self):
         table=mail_import.Table(('Candidate summary','Home address'),(('Student Example','123 Example Rd\nExampletown, FL 33333 United States'),),(2,))
-        ui=SimpleNamespace(records=[],accept_records=Mock(),status=Mock());ui.status.get.return_value='1 label'
+        ui=SimpleNamespace(records=[],accept_records=Mock(),status=Mock(),mapping_button=Mock());ui.status.get.return_value='1 label'
         MailingBatch.mapping_dialog(ui,'local.csv',(),table)
+        self.assertIs(ui.source[2],table);self.assertEqual(ui.mapping,mail_import.guess_mapping(table.headers))
         records=ui.accept_records.call_args.args[0];self.assertEqual(records[0].last_name,'Example');self.assertEqual(records[0].first_name,'Student');self.assertFalse(records[0].issues())
 
     def test_missing_printer_offers_picker_and_does_not_submit(self):

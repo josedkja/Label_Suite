@@ -28,3 +28,5 @@ All 158 application/setup/layout/import tests and 10 Publisher tests passed (168
 Automated regressions run on Linux, including headless control simulations and native API interception; they do not prove real Windows clipboard, CMD, Credential Manager, filesystem locking, GUI sizing or physical printing behavior. Run the Windows acceptance checklist before wider deployment. No live repository permission/branch-protection changes or release publication were performed.
 
 Immediate rehashing narrows the update handoff gap; it does not eliminate all concurrent same-user file races and is not independent release signing. GitHub account protection, limited/expiring tokens, independent signing with a trusted key/certificate and current dependency advisory checks remain deployment responsibilities. This release does not invent a signing certificate or claim third-party components were exhaustively audited.
+
+Current saved QR layout locations and retention behavior changed in 3.0.33; see the [application guide](../README.md) and [update data policy](GITHUB-UPDATES.md). The counts above describe the original 3.0.27 remediation, not the current release.

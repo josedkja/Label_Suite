@@ -23,6 +23,20 @@ class Models(unittest.TestCase):
             with self.subTest(value=value),self.assertRaises(InputError):identity(value)
     def test_identical_repeats_allowed(self):
         self.assertEqual(identity('Name: Student Alpha\nName: Student Alpha\nEmail: ALPHA2031@example.com\nEmail: alpha2031@example.com'),('Student Alpha','alpha2031@example.com'))
+    def test_standalone_browser_file_placeholders_are_ignored(self):
+        for marker in ('No file chosen','No file selected','  NO FILE CHOSEN  ','No\tfile\xa0chosen'):
+            for value in (f'{marker}\r\nStudent Alpha\r\nalpha2033@example.com ',f'Student Alpha\n{marker}\nalpha2033@example.com',f'alpha2033@example.com\nStudent Alpha\n{marker}'):
+                with self.subTest(marker=marker,value=value):self.assertEqual(identity(value),('Student Alpha','alpha2033@example.com'))
+    def test_placeholder_does_not_hide_conflicting_student_information(self):
+        for value in ('No file chosen\nStudent Alpha\nStudent Beta\nalpha2033@example.com','No file selected\nStudent Alpha\nalpha2033@example.com\nbeta2033@example.com','Name: Student Alpha\nNo file chosen\nName: Student Beta\nalpha2033@example.com','No file chosen Student Beta\nStudent Alpha\nalpha2033@example.com','Name: No file chosen\nStudent Alpha\nalpha2033@example.com'):
+            with self.subTest(value=value),self.assertRaises(InputError):identity(value)
+    def test_placeholder_in_full_record_preserves_device_identifiers(self):
+        original=Student('Student Alpha','alpha2033@example.com','Missing','OLD0001','009','0000123','000007')
+        self.assertEqual(parse_student('No file chosen\n'+original.text()),original)
+        self.assertEqual(parse_student('No file selected\nStudent Alpha\nalpha2033@example.com ').name,'Student Alpha')
+    def test_file_placeholder_alone_does_not_become_a_student_name(self):
+        self.assertEqual(identity('No file chosen\nNo file selected'),('',''))
+        with self.assertRaises(InputError):parse_student('No file chosen\nNo file selected').label(date(2026,12,8))
     def test_model_roundtrip_and_zeroes(self):
         original=Student('Student Alpha','alpha2031@example.com','Missing','OLD0001','009','0000123','000007')
         self.assertEqual(parse_student(original.text()),original)
@@ -100,6 +114,22 @@ class EditorState(unittest.TestCase):
         self.assertEqual(app.student_fields['old_serial'].get(),'OLD0001')
         self.assertEqual(app.student_fields['serial'].get(),'0001')
         self.assertFalse(app.problem)
+
+    def test_browser_placeholder_paste_into_either_identity_field(self):
+        for key in ('name','email'):
+            with self.subTest(field=key):
+                app=self.editor_fixture();app.root.clipboard_get=lambda:'No file chosen\nStudent Beta\nbeta2033@example.com '
+                with patch('label_suite.app.messagebox.showwarning') as warning:
+                    self.assertEqual(app.identity_paste(None,app.student_fields[key]),'break')
+                warning.assert_not_called();self.assertEqual(app.student_fields['name'].get(),'Student Beta');self.assertEqual(app.student_fields['email'].get(),'beta2033@example.com')
+                self.assertEqual(app.student_fields['old_serial'].get(),'OLD0001');self.assertEqual(app.student_fields['serial'].get(),'0001');self.assertEqual(app.student_fields['tag'].get(),'0002')
+                self.assertNotIn('No file chosen',app.student_text.content);self.assertFalse(app.problem);self.assertFalse(app.identity_problem)
+
+    def test_ambiguous_placeholder_paste_keeps_existing_fields_and_blocks_print(self):
+        app=self.editor_fixture();before={key:variable.get() for key,variable in app.student_fields.items()}
+        app.root.clipboard_get=lambda:'No file chosen\nStudent Alpha\nStudent Beta\nalpha2033@example.com'
+        with patch('label_suite.app.messagebox.showwarning') as warning:app.identity_paste(None,app.student_fields['name'])
+        warning.assert_called_once();self.assertEqual({key:variable.get() for key,variable in app.student_fields.items()},before);self.assertTrue(app.identity_problem)
 
     def test_incomplete_typed_email_cannot_print(self):
         app=self.editor_fixture()

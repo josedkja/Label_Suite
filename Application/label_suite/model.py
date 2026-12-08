@@ -29,7 +29,10 @@ def clean_name(text):
     return text
 
 def identity(text):
-    lines = normalize(text).splitlines()
+    # Browser file-input placeholders can accompany a copied student identity.
+    # Ignore exact standalone UI text only; other possible names still conflict.
+    lines = [line for line in normalize(text).splitlines()
+             if ' '.join(line.split()).casefold() not in ('no file chosen','no file selected')]
     emails = {m.group().casefold(): m.group() for m in EMAIL.finditer('\n'.join(lines))}
     if len(emails) > 1:
         raise InputError('More than one student email was found. Paste only one student.')

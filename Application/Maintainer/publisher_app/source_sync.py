@@ -24,7 +24,7 @@ def source_files(package):
             if name=='Label_Suite_Installer.cmd':pass
             elif name.startswith('Application/'):
                 relative=name[len('Application/'):]
-                if relative.startswith('Runtime/') or relative in ('MANIFEST.json','INSTALL-ID','COMPONENTS.json') or '__pycache__' in relative.split('/'):continue
+                if relative.startswith(('Runtime/','Layouts/')) or relative in ('MANIFEST.json','INSTALL-ID','COMPONENTS.json') or '__pycache__' in relative.split('/'):continue
             else:continue
             if item.file_size>4*1024*1024:raise PublishError('A source file exceeds the repository upload limit.')
             raw=z.read(item);total+=len(raw)

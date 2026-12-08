@@ -89,6 +89,8 @@ def aligned(box,action):
     if action=='center':return Box(box.key,(1-box.w)/2,box.y,box.w,box.h,box.font)
     if action=='right':return Box(box.key,max(0,.98-box.w),box.y,box.w,box.h,box.font)
     if action=='middle':return Box(box.key,box.x,(1-box.h)/2,box.w,box.h,box.font)
+    if action=='top':return Box(box.key,box.x,min(.02,1-box.h),box.w,box.h,box.font)
+    if action=='bottom':return Box(box.key,box.x,max(0,.98-box.h),box.w,box.h,box.font)
     raise ValueError('Unknown alignment.')
 
 
@@ -119,6 +121,30 @@ def group_move(boxes,key,dx,dy,group=False):
     dx=min(min(1-b.x-b.w for b in chosen),max(max(-b.x for b in chosen),dx))
     dy=min(min(1-b.y-b.h for b in chosen),max(max(-b.y for b in chosen),dy))
     return [moved(b,dx,dy) if b in chosen else b for b in boxes]
+
+def align_selection(boxes,key,action,stock,count,group=False):
+    """Translate the selected bounding box, preserving group spacing and its lane."""
+    validate(stock,count,boxes)
+    if action not in ('left','center','right','top','middle','bottom','both'):raise ValueError('Unknown alignment.')
+    prefix=key.split(':')[0]+':'
+    chosen=[b for b in boxes if b.key==key or group and b.key.startswith(prefix)]
+    if not chosen:raise ValueError('Select a QR layout item.')
+    x=min(b.x for b in chosen);y=min(b.y for b in chosen)
+    w=max(b.x+b.w for b in chosen)-x;h=max(b.y+b.h for b in chosen)-y
+    width,height=qr.STOCKS[stock][1];index=int(key.split(':')[0])
+    gx,gy,gw,gh=(index/count,0,1/count,1) if width>height else (0,index/count,1,1/count)
+    dx=dy=0
+    if action in ('left','center','right','both'):
+        if w>gw+.000001:raise ValueError('Reduce the selected box or group width before aligning it in its QR area.')
+        margin=min(gw*.02,max(0,gw-w))
+        target=gx+(margin if action=='left' else gw-w-margin if action=='right' else (gw-w)/2)
+        dx=target-x
+    if action in ('top','middle','bottom','both'):
+        if h>gh+.000001:raise ValueError('Reduce the selected box or group height before aligning it in its QR area.')
+        margin=min(gh*.02,max(0,gh-h))
+        target=gy+(margin if action=='top' else gh-h-margin if action=='bottom' else (gh-h)/2)
+        dy=target-y
+    return group_move(boxes,key,dx,dy,group)
 
 
 def render(api,stock,entries,boxes,partial=False):

@@ -20,6 +20,7 @@ VERSION=next(ast.literal_eval(node.value) for node in ast.parse((ROOT/'label_sui
 REQUIRED_RUNTIME=(3,14,10)
 
 def manifest(root):
+    if (root/'Layouts').exists():raise ValueError('Use clean source without saved user layouts to build a release.')
     result={}
     for p in sorted(root.rglob('*')):
         if p.is_file() and p.relative_to(root).as_posix()!='MANIFEST.json':
@@ -53,7 +54,7 @@ def build(runtime,output):
         package_root=Path(temporary)/'Label-Suite';staging=package_root/'Application';staging.mkdir(parents=True)
         shutil.copy2(local(ROOT/'Tools/installer.cmd'),package_root/'Label_Suite_Installer.cmd')
         for item in ROOT.iterdir():
-            if item.name in ('Runtime','Releases','MANIFEST.json','__pycache__') or item.name.startswith('.'):continue
+            if item.name in ('Runtime','Releases','MANIFEST.json','__pycache__','Layouts') or item.name.startswith('.'):continue
             if item.is_dir():shutil.copytree(tree(item),staging/item.name,ignore=shutil.ignore_patterns('__pycache__','*.pyc'))
             else:shutil.copy2(local(item),staging/item.name)
         target=staging/'Runtime';target.mkdir()

@@ -3,10 +3,21 @@ from datetime import date
 import queue
 import threading
 import tkinter as tk
-from tkinter import ttk,filedialog,messagebox
+from tkinter import ttk,filedialog,messagebox,simpledialog
 from . import qr,qr_layout as layout
 from .security import local,atomic_bytes
 from .windows import scaled
+
+def alignment_icon(owner,action):
+    image=tk.PhotoImage(master=owner,width=24,height=24)
+    for offset,length in enumerate((18,12,16)):
+        if action in ('left','center','right'):
+            x=3 if action=='left' else (24-length)//2 if action=='center' else 21-length
+            image.put('#173b63',to=(x,4+offset*7,x+length,6+offset*7))
+        else:
+            y=3 if action=='top' else (24-length)//2 if action=='middle' else 21-length
+            image.put('#173b63',to=(4+offset*7,y,6+offset*7,y+length))
+    return image
 
 
 def signature(entry):
@@ -58,8 +69,9 @@ class InlineQR:
             variables['security'].trace_add('write',lambda *a,index=i:self.switch_security(index))
             for var in variables.values():var.trace_add('write',self.changed)
             self.switch_type(i)
-        self.canvas=tk.Canvas(suite.preview_host,bg='#edf2f7',highlightthickness=0,height=350)
+        self.canvas=tk.Canvas(suite.preview_host,bg='#edf2f7',highlightthickness=0,height=300,takefocus=True)
         self.canvas.bind('<Configure>',lambda e:self.draw());self.canvas.bind('<Button-1>',self.press);self.canvas.bind('<B1-Motion>',self.motion);self.canvas.bind('<ButtonRelease-1>',lambda e:setattr(self,'drag',None))
+        self.canvas.bind('<KeyPress>',self.keyboard_move)
         self.tools=ttk.Frame(suite.preview_card,style='White.TFrame')
         inspector=ttk.Frame(self.tools,style='White.TFrame');inspector.pack(fill='x',pady=(8,4))
         self.item_choice=tk.StringVar();self.item_picker=ttk.Combobox(inspector,textvariable=self.item_choice,state='readonly');self.item_picker.pack(fill='x');self.item_picker.bind('<<ComboboxSelected>>',self.pick_item)
@@ -76,9 +88,15 @@ class InlineQR:
         for text,delta in (('A−',-1),('A+',1)):
             button=ttk.Button(fontbar,text=text,width=3,command=lambda step=delta:self.change_font(step));button.pack(side='left',padx=2);self.font_controls.append(button)
         self.move_group=tk.BooleanVar(value=False);ttk.Checkbutton(fontbar,text='Move QR group',variable=self.move_group).pack(side='right')
-        arrows=ttk.Frame(self.tools,style='White.TFrame');arrows.pack(fill='x',pady=3)
-        for text,dx,dy in (('←',-1,0),('→',1,0),('↑',0,-1),('↓',0,1)):ttk.Button(arrows,text=text,width=3,command=lambda x=dx,y=dy:self.nudge(x,y)).pack(side='left',padx=(0,3))
-        alignment=tk.StringVar(value='Align…');align=ttk.Combobox(arrows,textvariable=alignment,values=('Left','Center','Right','Middle'),state='readonly',width=10);align.pack(side='right');align.bind('<<ComboboxSelected>>',lambda e:(self.align(alignment.get().lower()),alignment.set('Align…')))
+        movement=ttk.Frame(self.tools,style='White.TFrame');movement.pack(fill='x',pady=(6,4))
+        arrows=ttk.Frame(movement,style='White.TFrame');arrows.pack(side='left')
+        for text,dx,dy,row,col in (('↑',0,-1,0,1),('←',-1,0,1,0),('→',1,0,1,2),('↓',0,1,2,1)):
+            ttk.Button(arrows,text=text,width=3,padding=(6,4),command=lambda x=dx,y=dy:self.nudge(x,y)).grid(row=row,column=col,padx=2,pady=2)
+        ttk.Button(arrows,text='●',width=3,padding=(6,4),command=lambda:self.align('both')).grid(row=1,column=1,padx=2,pady=2)
+        alignment=ttk.Frame(movement,style='White.TFrame');alignment.pack(side='left',padx=(22,0));self.alignment_icons=[]
+        for index,action in enumerate(('left','center','right','top','middle','bottom')):
+            icon=alignment_icon(self.root,action);self.alignment_icons.append(icon)
+            ttk.Button(alignment,text='Align '+action,image=icon,compound='none',width=3,padding=(6,4),command=lambda value=action:self.align(value)).grid(row=index//3,column=index%3,padx=3,pady=4)
         files=ttk.Frame(self.tools,style='White.TFrame');files.pack(fill='x',pady=4)
         ttk.Button(files,text='Load layout…',command=self.load).pack(side='left');ttk.Button(files,text='Save layout…',command=self.save).pack(side='left',padx=4);ttk.Button(files,text='Auto arrange',command=self.reset).pack(side='left')
         ttk.Button(files,text='Undo',command=self.undo).pack(side='left',padx=4)
@@ -137,7 +155,7 @@ class InlineQR:
         if hasattr(self,'canvas'):self.draw()
 
     def select_target(self,kind):
-        self.selected.set(f'{self.active_page}:{kind}');self.draw()
+        self.selected.set(f'{self.active_page}:{kind}');self.canvas.focus_set();self.draw()
 
     def change_count(self,reset=True):
         if reset:self.boxes=list(layout.defaults(self.stock.get(),self.count.get()))
@@ -228,6 +246,7 @@ class InlineQR:
 
     def press(self,event):
         if self.suite.busy:return
+        self.canvas.focus_set()
         width,height=qr.STOCKS[self.stock.get()][1];ox,oy=self.origin
         ordered=sorted(self.boxes,key=lambda b:(b.key==self.selected.get(),b.key.split(':')[0]==str(self.active_page)),reverse=True)
         for b in ordered:
@@ -252,13 +271,21 @@ class InlineQR:
         self.change_count(reset=False);self.suite.update_stock_hint()
 
     def pick_item(self,event=None):
-        self.selected.set(self.item_names[self.item_choice.get()]);self.show_page(int(self.selected.get().split(':')[0]));self.draw()
+        self.selected.set(self.item_names[self.item_choice.get()]);self.canvas.focus_set();self.show_page(int(self.selected.get().split(':')[0]));self.draw()
+
+    def keyboard_move(self,event):
+        directions={'Left':(-1,0),'Right':(1,0),'Up':(0,-1),'Down':(0,1)}
+        if self.suite.busy or self.suite.current!='QR Generator' or event.widget is not self.canvas or event.keysym not in directions:return
+        if event.state & (0x4|0x8):return
+        dx,dy=directions[event.keysym];step=10 if event.state & 1 else 1
+        self.nudge(dx*step,dy*step);return 'break'
 
     def nudge(self,dx,dy):
         if self.suite.busy:return
         self.remember()
         width,height=qr.STOCKS[self.stock.get()][1]
         self.boxes=layout.group_move(self.boxes,self.selected.get(),dx/width,dy/height,self.move_group.get());self.notify()
+        self.canvas.focus_set()
 
     def set_font(self,event=None):
         if self.suite.busy or self.selected.get().endswith(':qr'):return
@@ -284,28 +311,31 @@ class InlineQR:
 
     def align(self,action):
         if self.suite.busy:return
-        self.remember()
-        self.boxes=[layout.aligned(b,action) if b.key==self.selected.get() else b for b in self.boxes];self.notify()
+        try:
+            boxes=layout.align_selection(self.boxes,self.selected.get(),action,self.stock.get(),self.count.get(),self.move_group.get())
+            self.remember();self.boxes=boxes;self.notify();self.canvas.focus_set()
+        except ValueError as exc:self.suite.preview_message.configure(text=str(exc))
 
     def save(self):
-        target=filedialog.asksaveasfilename(parent=self.root,title='Save layout',initialfile='qr-layout.json',defaultextension='.json',filetypes=[('QR layout','*.json')])
-        if not target:return
+        if self.suite.busy:return
+        from . import saved_layouts
+        name=simpledialog.askstring('Save layout','Layout name:',initialvalue=getattr(self,'template_name','QR layout'),parent=self.root)
+        if not name:return
         try:
-            path=local(target)
-            if path.suffix.lower()!='.json':raise ValueError()
-            atomic_bytes(path,layout.dump_template(self.stock.get(),self.count.get(),self.boxes));self.suite.status.configure(text='Layout saved.')
-        except (ValueError,OSError):messagebox.showerror('Save layout','Choose a writable local JSON path.',parent=self.root)
+            path=local(self.suite.package/saved_layouts.RELATIVE/saved_layouts.filename(name))
+            if path.exists() and not messagebox.askyesno('Replace layout','Replace the saved layout with this name?',parent=self.root):return
+            saved_layouts.save(self.suite.package,name,self.stock.get(),self.count.get(),self.boxes);self.template_name=path.stem;self.suite.status.configure(text='Layout saved.')
+        except ValueError as exc:messagebox.showerror('Save layout',str(exc),parent=self.root)
+        except OSError:messagebox.showerror('Save layout','The installation layout folder could not be written. Check local write access.',parent=self.root)
 
     def load(self):
         if self.suite.busy:return
-        source=filedialog.askopenfilename(parent=self.root,title='Load layout',filetypes=[('QR layout','*.json')])
-        if not source:return
-        try:
-            path=local(source)
-            if path.suffix.lower()!='.json':raise ValueError()
-            with path.open('rb') as f:stock,count,boxes=layout.load_template(f.read(layout.MAX_TEMPLATE+1))
-            self.remember();self.stock.set(stock);self.layout_stock=stock;self.count.set(count);self.boxes=list(boxes);self.change_count(reset=False);self.suite.update_stock_hint()
-        except (ValueError,OSError):messagebox.showerror('Load layout','Choose a valid local Label Suite QR layout file under 16 KB.',parent=self.root)
+        from .layout_library_ui import choose_layout
+        choose_layout(self.root,self.suite.package,self.apply_template)
+
+    def apply_template(self,path,stock,count,boxes):
+        if self.suite.busy:return
+        layout.validate(stock,count,boxes);self.remember();self.template_name=path.stem;self.stock.set(stock);self.layout_stock=stock;self.count.set(count);self.boxes=list(boxes);self.change_count(reset=False);self.suite.update_stock_hint()
 
     def save_png(self):
         if not self.valid or self.suite.busy:return

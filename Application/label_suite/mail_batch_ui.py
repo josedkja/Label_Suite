@@ -8,19 +8,20 @@ from . import mail_import
 
 class MailingBatch:
     def __init__(self,suite,parent,notebook):
-        self.suite=suite;self.parent=parent;self.notebook=notebook;self.records=[];self.selected=0;self.loading=False;self.sync=False;self.results=queue.Queue()
+        self.suite=suite;self.parent=parent;self.notebook=notebook;self.records=[];self.selected=0;self.loading=False;self.sync=False;self.results=queue.Queue();self.source=None;self.mapping=None
         actions=ttk.Frame(parent);actions.pack(fill='x',pady=(8,10))
         self.import_button=ttk.Button(actions,text='Import CSV / Excel…',command=self.import_file);self.import_button.pack(side='left')
-        self.mapping_button=ttk.Button(actions,text='Column options…',command=lambda:self.import_file(manual=True));self.mapping_button.pack(side='left',padx=6)
+        self.mapping_button=ttk.Button(actions,text='Match columns…',command=self.column_options,state='disabled');self.mapping_button.pack(side='left',padx=6)
         self.clear_button=ttk.Button(actions,text='Clear batch',command=self.clear);self.clear_button.pack(side='right')
         self.status=tk.StringVar(value='Import a local CSV or .xlsx workbook. Candidate last names and Home address are detected automatically.')
         ttk.Label(parent,textvariable=self.status,wraplength=500).pack(anchor='w',pady=(0,8))
         holder=ttk.Frame(parent);holder.pack(fill='x');holder.columnconfigure(0,weight=1)
-        self.view=ttk.Treeview(holder,columns=('include','first','family','address','status'),show='headings',height=6,selectmode='browse')
+        self.style=ttk.Style(parent);self.style.map('Mailing.Treeview',background=[('selected','#e5edf5')])
+        self.view=ttk.Treeview(holder,style='Mailing.Treeview',columns=('include','first','family','address','status'),show='headings',height=6,selectmode='browse')
         for key,title,width in [('include','Print',45),('first','First name',90),('family','Family Name',110),('address','Address',270),('status','Status',90)]:self.view.heading(key,text=title);self.view.column(key,width=width,minwidth=40,stretch=key=='address')
         self.view.grid(row=0,column=0,sticky='ew');scroll=AutoScrollbar(holder,command=self.view.yview);scroll.grid(row=0,column=1,sticky='ns');self.view.configure(yscrollcommand=scroll.set)
         horizontal=AutoScrollbar(holder,orient='horizontal',command=self.view.xview);horizontal.grid(row=1,column=0,sticky='ew');self.view.configure(xscrollcommand=horizontal.set)
-        self.view.tag_configure('needs',foreground='#9a5800');self.view.tag_configure('ready',foreground='#176b35')
+        self.view.tag_configure('needs',foreground='#9a5800');self.view.tag_configure('ready',foreground='#176b35');self.view.tag_configure('excluded',foreground='#b42318')
         self.view.bind('<<TreeviewSelect>>',self.select_row)
         edits=ttk.Frame(parent);edits.pack(fill='x',pady=10)
         ttk.Button(edits,text='Previous',command=lambda:self.move(-1)).pack(side='left',padx=(0,6));ttk.Button(edits,text='Next',command=lambda:self.move(1)).pack(side='left')
@@ -40,7 +41,12 @@ class MailingBatch:
     def set_busy(self,busy):
         for widget in (*self.entries,self.include_box,self.clear_button):widget.configure(state='disabled' if busy else 'normal')
         self.import_button.configure(state='disabled' if busy or self.loading else 'normal')
-        self.mapping_button.configure(state='disabled' if busy or self.loading else 'normal')
+        self.mapping_button.configure(state='disabled' if busy or self.loading or not self.source else 'normal')
+    def column_options(self):
+        if self.loading or self.suite.busy:return
+        if not self.source:
+            messagebox.showinfo('Match columns','Import a CSV or Excel address file first.',parent=self.suite.root);return
+        self.mapping_dialog(*self.source,manual=True)
     def active(self):return self.notebook.select()==str(self.parent)
     def changed(self):
         if self.suite.current=='Mailing Address':self.suite.update_preview()
@@ -99,6 +105,7 @@ class MailingBatch:
                 if records is not None:
                     if self.records and not messagebox.askyesno('Replace batch','Replace the current imported batch? Unsaved edits will be discarded.',parent=self.suite.root):self.summary();self.changed();return
                     self.accept_records(records)
+                    self.source=(path,sheets,table);self.mapping=dict(mapping);self.mapping_button.configure(state='normal')
                     extra=' Formula cells were ignored; review missing information.' if table.warnings else ''
                     self.status.set(self.status.get()+' Columns matched automatically.'+extra)
                     return
@@ -117,7 +124,7 @@ class MailingBatch:
                     except Exception:self.results.put(('error','Worksheet could not be imported. Check its data and import limits.'))
                 threading.Thread(target=work,daemon=False).start()
             sheetbox.bind('<<ComboboxSelected>>',change_sheet)
-        mapping=mail_import.guess_mapping(table.headers);variables={}
+        mapping=self.mapping if self.source and self.source[2] is table and self.mapping else mail_import.guess_mapping(table.headers);variables={}
         for key,label in [('last_name','Last name / Candidate summary'),('address','Address / Home address'),('line2','Line 2 (optional)'),('city','City (optional for combined address)'),('state','State (optional for combined address)'),('zip','ZIP code (optional for combined address)')]:
             ttk.Label(box,text=label).pack(anchor='w');variable=tk.StringVar(value=mapping[key]);variables[key]=variable
             ttk.Combobox(box,textvariable=variable,values=['']+list(table.headers),state='readonly').pack(fill='x',pady=(3,6))
@@ -129,17 +136,20 @@ class MailingBatch:
             selected={key:value.get() for key,value in variables.items()};selected['full_name']=full_name.get()
             try:records=mail_import.labels(table,selected)
             except ValueError:messagebox.showwarning('Column mapping','Rows could not be mapped. Review the selected columns.',parent=d);return
-            d.destroy();self.accept_records(records)
+            d.destroy();self.accept_records(records);self.source=(path,sheets,table);self.mapping=dict(selected);self.mapping_button.configure(state='normal')
         def cancel():d.destroy();self.summary();self.changed()
         d.protocol('WM_DELETE_WINDOW',cancel)
         bar=ttk.Frame(box);bar.pack(fill='x',pady=12);ttk.Button(bar,text='Create labels',command=apply).pack(side='left');ttk.Button(bar,text='Cancel',command=cancel).pack(side='right')
     def refresh(self):
         for item in self.view.get_children():self.view.delete(item)
-        for index,record in enumerate(self.records):self.view.insert('', 'end',iid=str(index),values=self.row_values(record),tags=('needs' if record.issues() else 'ready',))
+        for index,record in enumerate(self.records):self.view.insert('', 'end',iid=str(index),values=self.row_values(record),tags=self.row_tags(record))
         self.summary()
+    def row_tags(self,record):return ('excluded' if not record.include else 'needs' if record.issues() else 'ready',)
+    def row_color(self,record):
+        self.style.map('Mailing.Treeview',foreground=[('selected','#b42318' if not record.include else '#9a5800' if record.issues() else '#176b35')])
     def row_values(self,record):
         address=', '.join(v.strip() for v in (record.address,record.line2,record.city,record.state+' '+record.zip) if v.strip())
-        return ('Yes' if record.include else 'No',record.first_name or '—',record.last_name,address,'Needs info' if record.issues() else 'Ready')
+        return ('Yes' if record.include else 'No',record.first_name or '—',record.last_name,address,'Excluded' if not record.include else 'Needs info' if record.issues() else 'Ready')
     def summary(self):
         included=[r for r in self.records if r.include];bad=sum(bool(r.issues()) for r in included)
         self.status.set(f'{len(self.records)} labels • {len(included)} included • '+(f'{bad} need correction' if bad else 'Ready'))
@@ -153,6 +163,7 @@ class MailingBatch:
             for key,variable in self.fields.items():variable.set(getattr(record,key))
             self.included.set(record.include)
         finally:self.sync=False
+        self.row_color(record)
     def move(self,delta):
         if not self.records or self.suite.busy:return
         self.selected=max(0,min(len(self.records)-1,self.selected+delta));self.view.selection_set(str(self.selected));self.view.see(str(self.selected));self.show_selected();self.changed()
@@ -160,10 +171,10 @@ class MailingBatch:
         if self.sync or not self.records or self.suite.busy:return
         record=self.records[self.selected]
         for key,variable in self.fields.items():setattr(record,key,variable.get())
-        record.inferred=False;self.view.item(str(self.selected),values=self.row_values(record),tags=('needs' if record.issues() else 'ready',));self.summary();self.changed()
+        record.inferred=False;self.view.item(str(self.selected),values=self.row_values(record),tags=self.row_tags(record));self.row_color(record);self.summary();self.changed()
     def toggle(self):
         if not self.records or self.suite.busy:return
-        self.records[self.selected].include=self.included.get();self.view.item(str(self.selected),values=self.row_values(self.records[self.selected]));self.summary();self.changed()
+        self.records[self.selected].include=self.included.get();self.view.item(str(self.selected),values=self.row_values(self.records[self.selected]),tags=self.row_tags(self.records[self.selected]));self.row_color(self.records[self.selected]);self.summary();self.changed()
     def issues(self):
         if getattr(self,'loading',False):return ['Wait for the address import to finish.']
         included=[r for r in self.records if r.include]
@@ -179,7 +190,7 @@ class MailingBatch:
         return self.records[self.selected].text()
     def clear(self):
         if self.suite.busy:return
-        self.records=[];self.selected=0;self.refresh();self.sync=True
+        self.records=[];self.source=None;self.mapping=None;self.mapping_button.configure(state='disabled');self.selected=0;self.refresh();self.sync=True
         try:
             for variable in self.fields.values():variable.set('')
         finally:self.sync=False

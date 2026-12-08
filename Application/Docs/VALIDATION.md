@@ -1,4 +1,4 @@
-# Label Suite 3.0.38 — validation
+# Label Suite 3.0.39 — validation
 
 The full Windows ZIP is checked for CRC errors, exact manifest hashes and local launcher/documentation paths. Runtime/icons are compared byte-for-byte with the previously verified bundle. Publisher validates the final full ZIP, and source generation excludes Runtime and installation state while retaining icons, code and current documentation.
 
@@ -12,7 +12,9 @@ The single-block editor tests were replaced with document and widget tests for t
 
 Content-fitting regressions cover expansion/contraction while typing, font/bold/multiline metrics, natural word wrapping, bounds on each stock, proportional image bounds, Size controls, Undo, native GDI flags/font resource release, legacy saved-layout refitting and failed-stock-change recovery.
 
-The complete automated suites pass **276 tests (260 application, 16 Publisher)**. Native Windows clipboard interactions, actual DPI rendering and physical printing remain acceptance requirements.
+Movement regressions check the restored arrow-pad positions and executable commands, selected-object centering without moving other objects, edge clamping, busy-state guards and Undo. Shared raster icon checks verify reference edges/centers, arrow rotations and square/dot geometry. Printer-route tests cover independent size defaults, legacy fallback, explicit manual selection, missing queues, first-selection persistence, failed writes, invalid settings, independent Settings drafts, size changes, loaded layouts and Undo without resetting temporary printer choices during unrelated edits.
+
+The complete automated suites pass **288 tests (272 application, 16 Publisher)**. Native Windows clipboard interactions, actual DPI rendering and physical printing remain acceptance requirements.
 
 The student paste tests continue to cover browser file-input placeholders without storing real student data in fixtures.
 

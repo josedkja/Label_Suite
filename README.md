@@ -1,10 +1,10 @@
-# Label Suite 3.0.38
+# Label Suite 3.0.39
 
 Windows label printing and offline Website/Wi-Fi QR generation. Includes Student Device, Docu Cam, Visitor, Mailing Address, Shipping Label, QR Generator and a slide-style Label Designer with text/image objects and saved layouts.
 
 ## Install
 
-Download **Label-Suite-3.0.38-Full-Windows-x64.zip** from [Releases](https://github.com/josedkja/Label_Suite/releases/latest), extract the entire ZIP and run Label_Suite_Installer.cmd. Use Install or Repair/Update. The full ZIP includes Python 3.14.10 x64, icons and source; no separate Python installation or administrator elevation is requested. Installed printer drivers are required.
+Download **Label-Suite-3.0.39-Full-Windows-x64.zip** from [Releases](https://github.com/josedkja/Label_Suite/releases/latest), extract the entire ZIP and run Label_Suite_Installer.cmd. Use Install or Repair/Update. The full ZIP includes Python 3.14.10 x64, icons and source; no separate Python installation or administrator elevation is requested. Installed printer drivers are required.
 
 GitHub's Source code ZIP is the source repository, not a complete installer. Runtime files are excluded from repository commits.
 

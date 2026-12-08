@@ -88,6 +88,7 @@ def resized(item,handle,dx,dy,stock):
 
 
 def aligned(item,action):
+    if action=='both':return replace(item,x=(1-item.w)/2,y=(1-item.h)/2)
     if action=='left':return replace(item,x=0)
     if action=='center':return replace(item,x=(1-item.w)/2)
     if action=='right':return replace(item,x=1-item.w)

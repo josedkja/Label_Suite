@@ -7,7 +7,7 @@ from tkinter import ttk,filedialog,messagebox,simpledialog
 from . import qr,qr_layout as layout
 from .security import local,atomic_bytes
 from .windows import scaled
-from .ui_helpers import alignment_icon
+from .ui_helpers import alignment_icon,center_icon,direction_icon
 
 
 def signature(entry):
@@ -80,13 +80,16 @@ class InlineQR:
         self.move_group=tk.BooleanVar(value=False);ttk.Checkbutton(fontbar,text='Move QR group',variable=self.move_group).pack(side='right')
         movement=ttk.Frame(self.tools,style='White.TFrame');movement.pack(fill='x',pady=(6,4))
         arrows=ttk.Frame(movement,style='White.TFrame');arrows.pack(side='left')
-        for text,dx,dy,row,col in (('↑',0,-1,0,1),('←',-1,0,1,0),('→',1,0,1,2),('↓',0,1,2,1)):
-            ttk.Button(arrows,text=text,width=3,padding=(6,4),command=lambda x=dx,y=dy:self.nudge(x,y)).grid(row=row,column=col,padx=2,pady=2)
-        ttk.Button(arrows,text='●',width=3,padding=(6,4),command=lambda:self.align('both')).grid(row=1,column=1,padx=2,pady=2)
+        self.direction_images=[]
+        for text,action,dx,dy,row,col in (('↑','up',0,-1,0,1),('←','left',-1,0,1,0),('→','right',1,0,1,2),('↓','down',0,1,2,1)):
+            icon=direction_icon(self.root,action);self.direction_images.append(icon)
+            ttk.Button(arrows,text=text,image=icon,compound='none',padding=(6,6),command=lambda x=dx,y=dy:self.nudge(x,y)).grid(row=row,column=col,padx=2,pady=2)
+        self.center_image=center_icon(self.root)
+        ttk.Button(arrows,text='●',image=self.center_image,compound='none',padding=(6,6),command=lambda:self.align('both')).grid(row=1,column=1,padx=2,pady=2)
         alignment=ttk.Frame(movement,style='White.TFrame');alignment.pack(side='left',padx=(22,0));self.alignment_icons=[]
         for index,action in enumerate(('left','center','right','top','middle','bottom')):
             icon=alignment_icon(self.root,action);self.alignment_icons.append(icon)
-            ttk.Button(alignment,text='Align '+action,image=icon,compound='none',width=3,padding=(6,4),command=lambda value=action:self.align(value)).grid(row=index//3,column=index%3,padx=3,pady=4)
+            ttk.Button(alignment,text='Align '+action,image=icon,compound='none',padding=(6,6),command=lambda value=action:self.align(value)).grid(row=index//3,column=index%3,padx=3,pady=4)
         files=ttk.Frame(movement,style='White.TFrame');files.pack(side='right',padx=(16,0))
         for text,command,row,col in (('Load layout…',self.load,0,0),('Save layout…',self.save,0,1),('Auto arrange',self.reset,1,0),('Undo',self.undo,1,1)):
             ttk.Button(files,text=text,command=command,padding=(10,6)).grid(row=row,column=col,sticky='ew',padx=3,pady=4)

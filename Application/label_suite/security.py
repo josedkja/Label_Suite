@@ -89,7 +89,7 @@ def save_settings(path, settings):
 from .label_stock import LABEL_STOCKS
 
 def load_settings(path):
-    result = {'order':list(CATEGORIES), 'printers':{c:'' for c in CATEGORIES}, 'enabled':{c:True for c in CATEGORIES},'stocks':{'Shipping Label':'4 x 6 in','QR Generator':'2 x 1 in'}}
+    result = {'order':list(CATEGORIES), 'printers':{c:'' for c in CATEGORIES}, 'enabled':{c:True for c in CATEGORIES},'stocks':{'Shipping Label':'4 x 6 in','QR Generator':'2 x 1 in'},'designer_printers':{}}
     path = local(path)
     if not path.exists():
         return result
@@ -128,6 +128,11 @@ def load_settings(path):
         v = values.get(c, '')
         if isinstance(v,str) and len(v)<=1024 and not any(ord(ch)<32 for ch in v):
             result['printers'][c] = v  # Queue identifiers may name installed network queues.
+    choices=obj.get('designer_printers',{})
+    if isinstance(choices,dict):
+        for stock in LABEL_STOCKS['Label Designer']:
+            value=choices.get(stock)
+            if isinstance(value,str) and len(value)<=1024 and not any(ord(ch)<32 for ch in value):result['designer_printers'][stock]=value
     return result
 
 EVENTS = {'startup','startup_failed','settings_saved','settings_failed','print_submitted','print_failed','inventory_failed','install_begin','install_phase','install_failed','install_done','uninstall_begin','uninstall_done','diagnostic_export','runtime_checked','print_debug','update_failed','automatic_restart_failed','cache_cleanup_failed'}

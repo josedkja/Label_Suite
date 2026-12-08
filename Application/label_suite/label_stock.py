@@ -9,3 +9,12 @@ LABEL_STOCKS['Label Designer']=('2 x 1 in','3.4 x 2.3 in','4 x 6 in')
 def stock_name(settings,category):
     value=settings.get('stocks',{}).get(category)
     return value if value in LABEL_STOCKS[category] else DEFAULT_STOCKS[category]
+
+
+def printer_for(settings,category,stock=None):
+    """An explicit designer size choice takes precedence, including manual selection."""
+    if category=='Label Designer':
+        stock=stock or stock_name(settings,category)
+        choices=settings.get('designer_printers',{})
+        if stock in LABEL_STOCKS[category] and stock in choices:return choices[stock]
+    return settings.get('printers',{}).get(category,'')

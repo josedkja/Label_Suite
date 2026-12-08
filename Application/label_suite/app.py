@@ -15,7 +15,7 @@ from .model import Student, InputError, identity, parse_student, address, visibl
 from .security import local, data_path, load_settings, save_settings, event, export_diagnostics, inventory_append, atomic_bytes
 from .windows import API, Mutex, Printer, scaled
 from . import render, qr
-from .label_stock import stock_name,PAPER_SIZES
+from .label_stock import stock_name,PAPER_SIZES,printer_for
 from .label_designer import CATEGORY as DESIGNER_CATEGORY
 from .ui_helpers import AutoScrollbar,StackedPages
 from .setup import SETUP_LOCK, APP_LOCK, CLOSE_EVENT
@@ -426,6 +426,11 @@ class Suite:
         f=self.new_view('QR Generator')
         self.inline_qr=InlineQR(self,f);self.qr_paper=self.inline_qr.stock
 
+    def apply_designer_printer(self):
+        if self.current!=DESIGNER_CATEGORY:return
+        default=printer_for(self.settings,DESIGNER_CATEGORY,self.label_designer.stock.get())
+        self.queue_name.set(default if default in self.installed else '')
+
     def label_designer_view(self):
         from .label_designer_ui import LabelDesigner
         self.label_designer=LabelDesigner(self,self.new_view(DESIGNER_CATEGORY))
@@ -487,7 +492,7 @@ class Suite:
         self.current=name
         for frame in self.views.values():frame.pack_forget()
         self.views[name].pack(fill='both',expand=True)
-        default=self.settings['printers'].get(name,'');self.queue_name.set(default if default in self.installed else '')
+        default=printer_for(self.settings,name,self.label_designer.stock.get() if name==DESIGNER_CATEGORY else None);self.queue_name.set(default if default in self.installed else '')
         self.copies.set(self.category_copies[name])
         for button in self.nav_buttons:button.state(['selected' if button.cget('text')==name else '!selected'])
         self.copies_caption.configure(text='Copies each' if name=='Visitor' else 'Copies')
@@ -501,22 +506,28 @@ class Suite:
         category=self.current;selected=self.queue_name.get()
         if self.busy:return
         self.update_preview()
-        if selected not in self.installed or self.settings['printers'].get(category):return
+        if selected not in self.installed:return
         # Persist a separate copy so a failed write cannot claim a saved default.
-        next_settings={**self.settings,'printers':{**self.settings['printers'],category:selected}}
+        if category==DESIGNER_CATEGORY:
+            stock=self.label_designer.stock.get();defaults=self.settings.get('designer_printers',{})
+            if defaults.get(stock):return
+            next_settings={**self.settings,'designer_printers':{**defaults,stock:selected}};caption=category+' — '+stock
+        else:
+            if self.settings['printers'].get(category):return
+            next_settings={**self.settings,'printers':{**self.settings['printers'],category:selected}};caption=category
         try:save_settings(self.settings_file,next_settings)
         except (OSError,ValueError) as exc:
             event(self.logs,'settings_failed',error=exc)
             messagebox.showwarning('Printer default','Printer selected for this session, but its default could not be saved. Try Settings > Save settings.',parent=self.root)
             return
         self.settings=next_settings;event(self.logs,'settings_saved')
-        self.status.configure(text='Default printer saved for '+category+'. Change it in Settings.')
+        self.status.configure(text='Default printer saved for '+caption+'. Change it in Settings.')
 
     def refresh(self):
         try:self.installed=self.api.printers();self.queue_box.configure(values=self.installed)
         except OSError:messagebox.showerror('Printers','Windows could not enumerate installed printer queues.',parent=self.root)
         if self.queue_name.get() not in self.installed:
-            default=self.settings['printers'].get(self.current,'');self.queue_name.set(default if default in self.installed else '')
+            default=printer_for(self.settings,self.current,self.label_designer.stock.get() if self.current==DESIGNER_CATEGORY else None);self.queue_name.set(default if default in self.installed else '')
         self.update_preview()
 
     def properties(self):
@@ -643,7 +654,7 @@ class Suite:
             try:self.installed=self.api.printers();self.queue_box.configure(values=self.installed)
             except OSError:info.set('Windows could not list printers. Check Windows printer settings and retry.');return
             box.configure(values=self.installed)
-            default=self.settings['printers'].get(self.current,'')
+            default=printer_for(self.settings,self.current,self.label_designer.stock.get() if self.current==DESIGNER_CATEGORY else None)
             if selected.get() not in self.installed:selected.set(default if default in self.installed else '')
             info.set('Choose a printer, then select Use printer. Nothing prints until you press Print labels.' if self.installed else 'No installed printer queues were found. Install your printer in Windows, then click Refresh.')
         def apply():
@@ -827,7 +838,7 @@ class Suite:
             categories=category_list.snapshot()
             if not any(categories['enabled'].values()):
                 messagebox.showwarning('Enabled categories','Keep at least one category enabled. Settings were not changed.',parent=d);return
-            next_settings={**self.settings,'order':categories['order'],'printers':categories['printers'],'stocks':categories['stocks']}
+            next_settings={**self.settings,'order':categories['order'],'printers':categories['printers'],'stocks':categories['stocks'],'designer_printers':categories['designer_printers']}
             next_settings['enabled']=categories['enabled']
             try:save_settings(self.settings_file,next_settings)
             except (OSError,ValueError) as e:event(self.logs,'settings_failed',error=e);messagebox.showerror('Settings','Settings were not changed. Check local write access.',parent=d);return

@@ -56,12 +56,13 @@ class Text:
 
 class DesignerUI(unittest.TestCase):
     def fixture(self):
-        interp=tk.Tcl();host=Control();preview=Control();hint=Control(preview);text=Text();suite=SimpleNamespace(settings={},root=Mock(),current='Student Device',busy=False,preview=None,api=Mock(),package=Path('/synthetic/app'),preview_host=host,preview_card=preview,stock_hint=hint,preview_label=Control(),card=lambda parent,title:Control(parent),text_editor=lambda parent,height:text,remember_stock=Mock(),update_stock_hint=Mock(),update_preview=Mock(),status=Mock())
+        interp=tk.Tcl();host=Control();preview=Control();hint=Control(preview);text=Text();suite=SimpleNamespace(settings={},root=Mock(),current='Student Device',busy=False,preview=None,api=Mock(),package=Path('/synthetic/app'),preview_host=host,preview_card=preview,stock_hint=hint,preview_label=Control(),card=lambda parent,title:Control(parent),text_editor=lambda parent,height:text,remember_stock=Mock(),apply_designer_printer=Mock(),update_stock_hint=Mock(),update_preview=Mock(),status=Mock())
         suite.root.after.return_value='timer';suite.root.winfo_id.return_value=1
         stack=ExitStack();self.addCleanup(stack.close)
+        stack.enter_context(patch('label_suite.label_designer_ui.direction_icon',return_value=Mock()))
         stack.enter_context(patch('label_suite.label_designer_ui.design.Surface',MetricsSurface))
         for name in ('Frame','Label','Combobox','Treeview','Spinbox','Button','Checkbutton'):stack.enter_context(patch('label_suite.label_designer_ui.ttk.'+name,Control))
-        stack.enter_context(patch('label_suite.label_designer_ui.AutoScrollbar',Control));stack.enter_context(patch('label_suite.label_designer_ui.tk.Canvas',Control));stack.enter_context(patch('label_suite.label_designer_ui.alignment_icon',return_value=Mock()))
+        stack.enter_context(patch('label_suite.label_designer_ui.center_icon',return_value=Mock()));stack.enter_context(patch('label_suite.label_designer_ui.AutoScrollbar',Control));stack.enter_context(patch('label_suite.label_designer_ui.tk.Canvas',Control));stack.enter_context(patch('label_suite.label_designer_ui.alignment_icon',return_value=Mock()))
         for name in ('StringVar','BooleanVar'):
             original=getattr(tk,name);stack.enter_context(patch('label_suite.label_designer_ui.tk.'+name,lambda _original=original,**kw:_original(master=interp,**kw)))
         editor=LabelDesigner(suite,Control());return editor,suite,text
@@ -115,5 +116,25 @@ class DesignerUI(unittest.TestCase):
         editor,suite,text=self.fixture();editor.add_text();before=editor.doc.state();editor.warn=Mock()
         with patch('label_suite.label_designer_ui.design.fit_content',side_effect=OSError('private system detail')):editor.stock.set('4 x 6 in')
         self.assertEqual(editor.doc.state(),before);self.assertEqual(editor.stock.get(),'2 x 1 in');editor.warn.assert_called_once();self.assertNotIn('private',str(editor.warn.call_args))
+    def test_arrow_pad_positions_and_commands_and_center_button(self):
+        editor,suite,text=self.fixture();editor.add_text();first=editor.doc.current();editor.add_text();second=editor.doc.current();editor.select(first.uid);editor.draw=Mock()
+        def descendants(widget):return [widget]+[item for child in widget.children for item in descendants(child)]
+        controls={widget.options.get('text'):widget for widget in descendants(editor.tools)}
+        width,height=d.STOCKS[editor.doc.stock][0]
+        for label,row,col,dx,dy in (('↑',0,1,0,-1),('←',1,0,-1,0),('●',1,1,0,0),('→',1,2,1,0),('↓',2,1,0,1)):
+            button=controls[label];self.assertEqual((button.grid_options['row'],button.grid_options['column']),(row,col));self.assertIn('image',button.options)
+            if label=='●':continue
+            before=editor.doc.current();button.options['command']();self.assertAlmostEqual(editor.doc.current().x,before.x+dx/width);self.assertAlmostEqual(editor.doc.current().y,before.y+dy/height)
+        before=editor.doc.current();controls['●'].options['command']();center=editor.doc.current();self.assertAlmostEqual(center.x+center.w/2,.5);self.assertAlmostEqual(center.y+center.h/2,.5);self.assertEqual(editor.doc.items[1],second);editor.undo();self.assertEqual(editor.doc.current(),before)
+        for index,action in enumerate(('left','center','right','top','middle','bottom')):
+            button=controls['Align '+action];self.assertEqual((button.grid_options['row'],button.grid_options['column']),(index//3,index%3));self.assertEqual(button.options['padding'],(6,6))
+    def test_nudge_clamps_edges_and_busy_state_leaves_objects_unchanged(self):
+        editor,suite,text=self.fixture();editor.add_text();editor.nudge(-99999,99999);item=editor.doc.current();self.assertEqual(item.x,0);self.assertAlmostEqual(item.y+item.h,1)
+        suite.busy=True;before=editor.doc.state();editor.nudge(1,-1);editor.align_object('both');self.assertEqual(editor.doc.state(),before)
+    def test_size_switch_load_and_undo_select_the_size_printer_only_when_needed(self):
+        editor,suite,text=self.fixture();editor.add_text();editor.stock.set('4 x 6 in');suite.apply_designer_printer.assert_called_once();suite.apply_designer_printer.reset_mock()
+        editor.undo();suite.apply_designer_printer.assert_called_once();suite.apply_designer_printer.reset_mock()
+        editor.apply_layout(Path('/synthetic/Other.json'),'3.4 x 2.3 in',[d.Item(20,'text',text='Other')]);suite.apply_designer_printer.assert_called_once();suite.apply_designer_printer.reset_mock()
+        editor.nudge(1,0);editor.undo();suite.apply_designer_printer.assert_not_called()
 
 if __name__=='__main__':unittest.main()

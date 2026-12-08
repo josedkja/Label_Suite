@@ -32,7 +32,7 @@ class DefaultLabelSizes(unittest.TestCase):
     def test_category_size_draft_is_independent_and_saves_with_status_and_printer(self):
         with tempfile.TemporaryDirectory() as folder:
             path=Path(folder)/'settings.json';settings=load_settings(path)
-            ui=object.__new__(CategoryList);ui.draft=CategoryDraft(settings);ui.stocks={c:stock_name(settings,c) for c in CATEGORIES};ui.printers=dict(settings['printers']);ui.stock_value=Mock();ui.view=Mock();ui.selected='Mailing Address';ui.stock_value.get.return_value='2 x 1 in'
+            ui=object.__new__(CategoryList);ui.designer_printers={};ui.draft=CategoryDraft(settings);ui.stocks={c:stock_name(settings,c) for c in CATEGORIES};ui.printers=dict(settings['printers']);ui.stock_value=Mock();ui.view=Mock();ui.selected='Mailing Address';ui.stock_value.get.return_value='2 x 1 in'
             ui.stock_changed();self.assertNotIn('Mailing Address',settings['stocks']);self.assertEqual(ui.row_values('Mailing Address')[0],'✓ Enabled')
             ui.draft.toggle('Visitor');ui.printers['Mailing Address']='Example queue';save_settings(path,{**settings,**ui.snapshot()});loaded=load_settings(path)
             self.assertEqual(stock_name(loaded,'Mailing Address'),'2 x 1 in');self.assertEqual(loaded['printers']['Mailing Address'],'Example queue');self.assertFalse(loaded['enabled']['Visitor']);self.assertEqual(ui.row_values('Visitor')[0],'Disabled')

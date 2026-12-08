@@ -4,7 +4,7 @@ import tkinter as tk
 from tkinter import ttk,filedialog,messagebox,simpledialog
 from . import label_designer as design,designer_files
 from .security import local
-from .ui_helpers import AutoScrollbar,alignment_icon
+from .ui_helpers import AutoScrollbar,alignment_icon,center_icon,direction_icon
 from .windows import scaled
 
 class LabelDesigner:
@@ -37,18 +37,25 @@ class LabelDesigner:
         self.canvas.bind('<KeyPress>',self.keyboard);self.canvas.bind('<Control-v>',lambda e:self.paste() or 'break');self.canvas.bind('<Control-z>',lambda e:self.undo() or 'break')
         self.tools=ttk.Frame(suite.preview_card,style='White.TFrame');row=ttk.Frame(self.tools,style='White.TFrame');row.pack(fill='x',pady=(8,5));ttk.Label(row,text='Size',style='Card.TLabel').pack(side='left')
         ttk.Button(row,text='−',width=3,command=lambda:self.resize_factor(.9)).pack(side='left',padx=4);ttk.Button(row,text='+',width=3,command=lambda:self.resize_factor(1.1)).pack(side='left')
-        movement=ttk.Frame(self.tools,style='White.TFrame');movement.pack(fill='x');alignment=ttk.Frame(movement,style='White.TFrame');alignment.pack(side='left');self.icons=[]
+        movement=ttk.Frame(self.tools,style='White.TFrame');movement.pack(fill='x');controls=ttk.Frame(movement,style='White.TFrame');controls.pack(side='left');self.icons=[]
+        arrows=ttk.Frame(controls,style='White.TFrame');arrows.pack(side='left')
+        for text,action,dx,dy,row,col in (('↑','up',0,-1,0,1),('←','left',-1,0,1,0),('→','right',1,0,1,2),('↓','down',0,1,2,1)):
+            icon=direction_icon(suite.root,action);self.icons.append(icon)
+            ttk.Button(arrows,text=text,image=icon,compound='none',padding=(6,6),command=lambda x=dx,y=dy:self.nudge(x,y)).grid(row=row,column=col,padx=2,pady=2)
+        icon=center_icon(suite.root);self.icons.append(icon)
+        ttk.Button(arrows,text='●',image=icon,compound='none',padding=(6,6),command=lambda:self.align_object('both')).grid(row=1,column=1,padx=2,pady=2)
+        alignment=ttk.Frame(controls,style='White.TFrame');alignment.pack(side='left',padx=(18,0))
         for index,action in enumerate(('left','center','right','top','middle','bottom')):
-            icon=alignment_icon(suite.root,action);self.icons.append(icon);ttk.Button(alignment,text='Align '+action,image=icon,compound='none',padding=(6,4),command=lambda value=action:self.align_object(value)).grid(row=index//3,column=index%3,padx=3,pady=4)
+            icon=alignment_icon(suite.root,action);self.icons.append(icon);ttk.Button(alignment,text='Align '+action,image=icon,compound='none',padding=(6,6),command=lambda value=action:self.align_object(value)).grid(row=index//3,column=index%3,padx=3,pady=4)
         files=ttk.Frame(movement,style='White.TFrame');files.pack(side='right',padx=(16,0))
         for text,command,row,col in (('Load layout…',self.load,0,0),('Save layout…',self.save,0,1),('Undo',self.undo,1,0),('Clear label',self.clear,1,1)):
             button=ttk.Button(files,text=text,command=command,padding=(10,6));button.grid(row=row,column=col,sticky='ew',padx=3,pady=4)
             if text=='Undo':self.undo_button=button
         placement=[None]
         def fit_actions(event):
-            wide=movement.winfo_width()>=alignment.winfo_reqwidth()+files.winfo_reqwidth()+20
+            wide=movement.winfo_width()>=controls.winfo_reqwidth()+files.winfo_reqwidth()+20
             if placement[0]==wide:return
-            placement[0]=wide;files.pack_forget();files.pack(side='right' if wide else 'bottom',anchor='e',before=alignment,padx=(16,0) if wide else 0,pady=0 if wide else (6,0))
+            placement[0]=wide;files.pack_forget();files.pack(side='right' if wide else 'bottom',anchor='e',before=controls,padx=(16,0) if wide else 0,pady=0 if wide else (6,0))
         movement.bind('<Configure>',fit_actions);files.bind('<Configure>',fit_actions)
         self.refresh(rebuild=True,properties=True)
 
@@ -137,7 +144,7 @@ class LabelDesigner:
             try:self.stock.set(self.doc.stock)
             finally:self.sync=False
             self.warn('Label size',exc);return
-        self.suite.remember_stock(design.CATEGORY,self.stock.get());self.suite.update_stock_hint();self.refresh(True,True)
+        self.suite.remember_stock(design.CATEGORY,self.stock.get());self.suite.apply_designer_printer();self.suite.update_stock_hint();self.refresh(True,True)
     def add_image(self,image):
         image=scaled(self.suite.api,image,design.MAX_IMAGE_SIDE,design.MAX_IMAGE_SIDE).thermal();self.doc.add_image(image);self.doc.update(design.fit_content(self.suite.api,self.doc.stock,self.doc.current()),record=False);self.refresh(True,True);self.canvas.focus_set()
     def paste(self):
@@ -187,13 +194,20 @@ class LabelDesigner:
         if not self.suite.busy:self.doc.clear();self.refresh(True,True)
     def undo(self):
         if self.suite.busy:return
-        self.doc.undo();self.sync=True
+        old_stock=self.doc.stock;self.doc.undo();self.sync=True
         try:self.stock.set(self.doc.stock)
         finally:self.sync=False
-        self.suite.remember_stock(design.CATEGORY,self.doc.stock);self.suite.update_stock_hint();self.refresh(True,True)
+        self.suite.remember_stock(design.CATEGORY,self.doc.stock)
+        if old_stock!=self.doc.stock:self.suite.apply_designer_printer()
+        self.suite.update_stock_hint();self.refresh(True,True)
     def align_object(self,action):
         item=self.doc.current()
         if item and not self.suite.busy:self.doc.update(design.aligned(item,action));self.refresh();self.canvas.focus_set()
+    def nudge(self,dx,dy):
+        item=self.doc.current()
+        if not item or self.suite.busy:return
+        width,height=design.STOCKS[self.doc.stock][0]
+        self.doc.update(design.moved(item,dx/width,dy/height),token=(item.uid,'nudge'));self.preview();self.refresh();self.canvas.focus_set()
     def resize_factor(self,factor):
         item=self.doc.current()
         if not item or self.suite.busy:return
@@ -275,7 +289,7 @@ class LabelDesigner:
         if event.keysym in ('Delete','BackSpace'):self.delete();return 'break'
         directions={'Left':(-1,0),'Right':(1,0),'Up':(0,-1),'Down':(0,1)};item=self.doc.current()
         if item and event.keysym in directions and not event.state & (4|8):
-            width,height=design.STOCKS[self.doc.stock][0];dx,dy=directions[event.keysym];step=10 if event.state&1 else 1;self.doc.update(design.moved(item,dx*step/width,dy*step/height),token=(item.uid,'nudge'));self.preview();return 'break'
+            dx,dy=directions[event.keysym];step=10 if event.state&1 else 1;self.nudge(dx*step,dy*step);return 'break'
     def save(self):
         if self.suite.busy:return
         if self.error:self.warn('Save design',ValueError(self.error));return
@@ -294,7 +308,9 @@ class LabelDesigner:
         if self.suite.busy:return
         try:items=[self.fit_item(item,stock) for item in items]
         except ValueError as exc:self.warn('Load design',exc);return
-        self.doc.restore(stock,items);self.template_name=path.stem;self.sync=True
+        old_stock=self.doc.stock;self.doc.restore(stock,items);self.template_name=path.stem;self.sync=True
         try:self.stock.set(stock)
         finally:self.sync=False
-        self.suite.remember_stock(design.CATEGORY,stock);self.suite.update_stock_hint();self.refresh(True,True)
+        self.suite.remember_stock(design.CATEGORY,stock)
+        if old_stock!=stock:self.suite.apply_designer_printer()
+        self.suite.update_stock_hint();self.refresh(True,True)

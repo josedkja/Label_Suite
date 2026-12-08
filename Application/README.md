@@ -1,4 +1,4 @@
-# Label Suite — Python 3.0.38
+# Label Suite — Python 3.0.39
 
 Complete Windows x64 package with Python 3.14.10, Tcl/Tk, icons, source and optional Maintainer Publisher.
 
@@ -10,7 +10,9 @@ Do not run from inside the ZIP. GitHub's generated source archive does not inclu
 
 ## This release
 
-**3.0.38:** Designer selection boxes automatically fit text and image content. Text/font/bold edits refit immediately; size handles and Size −/+ scale the content. Existing saved designs refit on load.
+**3.0.39:** Restored the Label Designer arrow pad and center button. Movement and alignment controls use equal-size icon buttons; navy blocks and blue guide lines identify each alignment action in both Label Designer and QR Generator. Label Designer now saves a separate printer for each label size in Settings → Categories & printers.
+
+Designer selection boxes automatically fit text and image content. Text/font/bold edits refit immediately; size handles and Size −/+ scale the content. Existing saved designs refit on load.
 
 **Label Designer** replaces the single-block 2×1 editor with a slide-style canvas. Add separate text boxes, paste text or screenshots, open local images, select objects from the canvas or list, drag and resize using handles, adjust each text box independently, duplicate/delete, change front/back order and Undo. Arrow keys move the selected object; Shift+arrow moves ten pixels. Print uses the same monochrome design frame shown in preview, without selection guides.
 
@@ -32,7 +34,9 @@ QR URLs are never fetched. Wi-Fi credentials are encoded into exported/printed Q
 
 ## Settings
 
-**Categories & printers** combines category order, visibility and printer defaults. Drag rows to reorder, select a row to toggle Enabled/Disabled and choose its printer. Enabled rows are green; disabled rows red. Save applies the draft, Cancel discards it. At least one category stays enabled. Default label size is saved per category; Label Designer supports 2×1, 3.4×2.3 and 4×6 inches. Shipping Label, QR Generator and Label Designer also keep their in-category size selectors synchronized with Settings. Supported standard label stocks are 2 x 1 in, 3.4 x 2.3 in, 4 x 6 in and Printer default; Shipping Label offers 4 x 6 in, Letter, A4 and Printer default.
+**Categories & printers** combines category order, visibility and printer defaults. Drag rows to reorder, select a row to toggle Enabled/Disabled and choose its printer. Enabled rows are green; disabled rows red. Save applies the draft, Cancel discards it. At least one category stays enabled. Default label size is saved per category; Label Designer supports 2×1, 3.4×2.3 and 4×6 inches. Select Label Designer to set a printer independently for 2×1, 3.4×2.3 and 4×6. Each size can use its own installed queue, inherit the category default, or start with manual selection. Changing size—including loading a differently sized layout or undoing a size change—selects that size's saved printer. The first printer chosen for an unset size is saved; later temporary choices do not overwrite an existing default. An unavailable saved queue leaves the selector empty so you can choose an installed printer.
+
+Shipping Label, QR Generator and Label Designer also keep their in-category size selectors synchronized with Settings. Supported standard label stocks are 2 x 1 in, 3.4 x 2.3 in, 4 x 6 in and Printer default; Shipping Label offers 4 x 6 in, Letter, A4 and Printer default.
 
 **Updates** checks when opened and offers one Update action when a newer published stable release is available. It downloads/verifies, closes the suite, shows installation progress and reopens. Unsaved label entries are cleared.
 

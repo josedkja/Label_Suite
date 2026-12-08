@@ -1,13 +1,13 @@
 # Label Designer
 
-Choose Label Designer in the main navigation. Its formats are 2 x 1 in, 3.4 x 2.3 in and 4 x 6 in. Settings remembers the last format and the category's own printer. Existing 2×1 Label Editor preferences migrate automatically.
+Choose Label Designer in the main navigation. Its formats are 2 x 1 in, 3.4 x 2.3 in and 4 x 6 in. Settings remembers the last format. In Settings → Categories & printers → Label Designer, assign a printer for each of the three sizes. Changing size selects its saved installed printer; unset sizes inherit the category default. Choose manually leaves that size unassigned until a first printer selection is saved. Missing saved queues leave printer selection empty. Existing 2×1 Label Editor preferences migrate automatically.
 
 ## Create and edit
 
 - **Add text** creates an independent text box. Type in Selected text and set its font, bold and text alignment. Each box keeps its own formatting.
 - **Paste** or Ctrl+V on the canvas creates a text or image object. Win+Shift+S captures an image for pasting. Pasting plain text inside the text editor inserts into the selected box.
 - **Open image** imports a local PNG, JPG, BMP or GIF. Network/linked file paths are blocked. Images are fitted without distortion and converted to monochrome for thermal output. An exported QR PNG can be used as an image object.
-- Select objects on the canvas or in the object list. Drag to move; drag any of eight handles to resize. Selection boxes automatically fit the contents with a small text margin. Text, font, bold and line-break edits refit the box. Text resizing changes its font size; image resizing preserves its aspect ratio. Size −/+ scales the selected content. Arrow keys nudge; Shift+arrow moves ten label pixels. Delete removes the selected object. The object list can select covered objects.
+- Select objects on the canvas or in the object list. Drag to move; drag any of eight handles to resize. Selection boxes automatically fit the contents with a small text margin. Text, font, bold and line-break edits refit the box. Text resizing changes its font size; image resizing preserves its aspect ratio. Size −/+ scales the selected content. The on-screen arrow pad and keyboard arrows nudge one label pixel; Shift+arrow moves ten. The square-and-dot center button centers only the selected object in both directions. Six alignment buttons show navy object blocks against blue edge/center guide lines. Delete removes the selected object. The object list can select covered objects.
 - Duplicate, Front and Back control overlapping objects. Alignment icons position the selected object on the label. The text-alignment selectors format text inside its own box.
 - Undo restores recent document changes; Ctrl+Z works on the canvas. Clear label is undoable. Text-entry controls retain their normal editing shortcuts.
 

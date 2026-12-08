@@ -110,17 +110,20 @@ def load_settings(path):
         values.setdefault('Student Device', values.get('Student Replacement',''))
         values.setdefault('Docu Cam', values.get('Serial / Location',''))
     stocks=obj.get('stocks',{})
+    if isinstance(stocks,dict):stocks=dict(stocks);stocks.setdefault('Label Designer',stocks.get('2×1 Label Editor'))
     if isinstance(stocks,dict):
         for category,allowed in LABEL_STOCKS.items():
             value=stocks.get(category)
             if isinstance(value,str) and value in allowed:result['stocks'][category]=value
     result['order'] = category_order(order)
     enabled=obj.get('enabled',{})
+    if isinstance(enabled,dict):enabled=dict(enabled);enabled.setdefault('Label Designer',enabled.get('2×1 Label Editor',True))
     if isinstance(enabled,dict):
         result['enabled']={c:enabled.get(c,True) is not False for c in CATEGORIES}
     if not any(result['enabled'].values()):result['enabled'][result['order'][0]]=True
     if not isinstance(values,dict):
         raise ValueError('Invalid printer settings.')
+    values=dict(values);values.setdefault('Label Designer',values.get('2×1 Label Editor',''))
     for c in CATEGORIES:
         v = values.get(c, '')
         if isinstance(v,str) and len(v)<=1024 and not any(ord(ch)<32 for ch in v):

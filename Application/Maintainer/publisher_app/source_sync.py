@@ -34,7 +34,7 @@ def source_files(package):
     number=package.number
     files['README.md']=f'''# Label Suite {number}
 
-Windows label printing and offline Website/Wi-Fi QR generation. Includes Student Device, Docu Cam, Visitor, Mailing Address, Shipping Label, QR Generator and a free-form 2×1 Label Editor.
+Windows label printing and offline Website/Wi-Fi QR generation. Includes Student Device, Docu Cam, Visitor, Mailing Address, Shipping Label, QR Generator and a slide-style Label Designer with text/image objects and saved layouts.
 
 ## Install
 

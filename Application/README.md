@@ -1,4 +1,4 @@
-# Label Suite — Python 3.0.36
+# Label Suite — Python 3.0.37
 
 Complete Windows x64 package with Python 3.14.10, Tcl/Tk, icons, source and optional Maintainer Publisher.
 
@@ -10,9 +10,11 @@ Do not run from inside the ZIP. GitHub's generated source archive does not inclu
 
 ## This release
 
-The **2×1 Label Editor** now has a draggable text block directly in the label preview. Click the outlined text, then drag it or use arrow keys for one-label-pixel movement; Shift+arrow moves ten pixels. Text-entry arrow keys continue to edit the text normally. Dragging is clamped to the label's safe margins without cropping or resizing the text. Reset position restores centered placement. Font, bold, Auto fit and alignment controls remain available; choosing an alignment clears the manual offset.
+**Label Designer** replaces the single-block 2×1 editor with a slide-style canvas. Add separate text boxes, paste text or screenshots, open local images, select objects from the canvas or list, drag and resize using handles, adjust each text box independently, duplicate/delete, change front/back order and Undo. Arrow keys move the selected object; Shift+arrow moves ten pixels. Print uses the same monochrome design frame shown in preview, without selection guides.
 
-The preview and print job use the same positioned monochrome bitmap. The blue selection guide is a canvas overlay and is never printed. Movement reuses the existing glyph rendering for responsiveness. Position stays with the open label after printing and category switches; label text and position are not written to diagnostics or persistent files.
+Formats: **2×1**, **3.4×2.3** and **4×6 inches**. Changing size preserves relative object positions. The old editor's category order, enabled state and printer default migrate to Label Designer.
+
+Save layout stores the complete design—including text, embedded monochrome images, formatting, geometry and label size—locally under Layouts/Designer. Load layout shows named saved designs. Repair/update retains them; removal copies them to retained user data for later installation. Saved design files are excluded from Publisher source/release uploads. Unsaved designs stay only in memory.
 
 ## Features implemented
 
@@ -22,13 +24,13 @@ The preview and print job use the same positioned monochrome bitmap. The blue se
 - Visitor: individual/batch names and label preview.
 - Shipping Label: paste a screenshot or open a local image; rotation and remembered paper size.
 - QR Generator: one/two independent Website or Wi-Fi codes, purpose/free-text Date, show/hide password, draggable layout, explicit item selection, box/font controls, group movement and saved geometry templates. QR size is remembered.
-- 2×1 Label Editor: free-form multiline text, draggable live preview, keyboard nudging, reset position, font size/bold, horizontal/vertical alignment and readable auto fit on fixed 2×1 stock.
+- Label Designer: independent text/image objects, multiple common label formats, canvas resizing, layering, Undo, complete saved layouts and live preview.
 
 QR URLs are never fetched. Wi-Fi credentials are encoded into exported/printed QR codes and remain readable by anyone with those codes. They are not stored in geometry templates or diagnostics. Layout templates save only geometry, fonts, paper size and QR count.
 
 ## Settings
 
-**Categories & printers** combines category order, visibility and printer defaults. Drag rows to reorder, select a row to toggle Enabled/Disabled and choose its printer. Enabled rows are green; disabled rows red. Save applies the draft, Cancel discards it. At least one category stays enabled. Default label size is saved per category; the 2×1 Label Editor is fixed at 2×1 inches. Shipping Label and QR Generator also keep their in-category size selectors synchronized with Settings. Supported standard label stocks are 2 x 1 in, 3.4 x 2.3 in, 4 x 6 in and Printer default; Shipping Label offers 4 x 6 in, Letter, A4 and Printer default.
+**Categories & printers** combines category order, visibility and printer defaults. Drag rows to reorder, select a row to toggle Enabled/Disabled and choose its printer. Enabled rows are green; disabled rows red. Save applies the draft, Cancel discards it. At least one category stays enabled. Default label size is saved per category; Label Designer supports 2×1, 3.4×2.3 and 4×6 inches. Shipping Label, QR Generator and Label Designer also keep their in-category size selectors synchronized with Settings. Supported standard label stocks are 2 x 1 in, 3.4 x 2.3 in, 4 x 6 in and Printer default; Shipping Label offers 4 x 6 in, Letter, A4 and Printer default.
 
 **Updates** checks when opened and offers one Update action when a newer published stable release is available. It downloads/verifies, closes the suite, shows installation progress and reopens. Unsaved label entries are cleared.
 
@@ -38,7 +40,7 @@ QR URLs are never fetched. Wi-Fi credentials are encoded into exported/printed Q
 
 Recovery files are temporary protection during installation, not a permanent version archive. Once the new installed application starts and passes full file verification, managed old recovery copies, completed update packages and verified previous-version folders are removed. In-use runtimes and newer/uncompleted downloads are protected. Failed/unverified installations retain recovery. Locked cleanup targets are retried later. User-downloaded ZIPs outside managed application folders are not deleted.
 
-Settings, print inventory, publishing credentials, exported labels and saved layouts are never cleanup targets. Uninstall retains user data and does not revoke the saved GitHub token. Before deleting the installation it copies saved layouts into the per-user RetainedLayouts folder; a later installation restores them. The installed layout folder is `%LOCALAPPDATA%\Programs\DKJA\Label Suite\Layouts\QR`. Retained copies are under `%LOCALAPPDATA%\DKJALabelSuite\RetainedLayouts\Layouts\QR`.
+Settings, print inventory, publishing credentials, exported labels and saved layouts are never cleanup targets. Uninstall retains user data and does not revoke the saved GitHub token. Before deleting the installation it copies saved layouts into the per-user RetainedLayouts folder; a later installation restores them. Installed layouts are under `%LOCALAPPDATA%\Programs\DKJA\Label Suite\Layouts` in QR and Designer subfolders. Retained copies are under `%LOCALAPPDATA%\DKJALabelSuite\RetainedLayouts\Layouts`. Designer layouts contain their saved text and images; QR templates remain geometry-only.
 
 ## Publishing
 
@@ -46,6 +48,7 @@ Update/install Publisher, select the full release ZIP and use Upload source & pu
 
 ## Documentation
 
+- [Label Designer](Docs/LABEL-DESIGNER.md)
 - [Mailing import](Docs/MAILING-IMPORT.md)
 - [Updates and cleanup](Docs/GITHUB-UPDATES.md)
 - [Publisher](Docs/PUBLISHER-SOURCE-UPDATES.md)

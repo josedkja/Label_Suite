@@ -1,0 +1,265 @@
+"""Slide-style local label designer with independently selectable objects."""
+from dataclasses import replace
+import tkinter as tk
+from tkinter import ttk,filedialog,messagebox,simpledialog
+from . import label_designer as design,designer_files
+from .security import local
+from .ui_helpers import AutoScrollbar,alignment_icon
+from .windows import scaled
+
+class LabelDesigner:
+    def __init__(self,suite,parent):
+        self.suite=suite;self.sync=False;self.job=None;self.drag=None;self.cache={};self.error='';self.photos=[];self.handles={};self.template_name='Label layout'
+        value=suite.settings.get('stocks',{}).get(design.CATEGORY,'2 x 1 in')
+        if value not in design.STOCKS:value='2 x 1 in'
+        self.doc=design.Document(value);self.stock=tk.StringVar(value=value)
+        card=suite.card(parent,'Objects');row=ttk.Frame(card,style='White.TFrame');row.pack(fill='x',pady=(0,10));ttk.Label(row,text='Label size',style='Card.TLabel').pack(side='left')
+        ttk.Combobox(row,textvariable=self.stock,values=tuple(design.STOCKS),state='readonly',width=19).pack(side='right')
+        row=ttk.Frame(card,style='White.TFrame');row.pack(fill='x',pady=(0,8))
+        for text,command in (('Add text',self.add_text),('Paste',self.paste),('Open image…',self.open_image)):ttk.Button(row,text=text,command=command).pack(side='left',padx=(0,6))
+        holder=ttk.Frame(card,style='White.TFrame');holder.pack(fill='x');holder.columnconfigure(0,weight=1)
+        self.objects=ttk.Treeview(holder,show='tree',selectmode='browse',height=5);self.objects.column('#0',width=160);self.objects.grid(row=0,column=0,sticky='ew')
+        scroll=AutoScrollbar(holder,command=self.objects.yview);scroll.grid(row=0,column=1,sticky='ns');self.objects.configure(yscrollcommand=scroll.set);self.objects.bind('<<TreeviewSelect>>',self.list_selected)
+        row=ttk.Frame(card,style='White.TFrame');row.pack(fill='x',pady=(8,0));self.object_buttons=[]
+        for text,command in (('Duplicate',self.duplicate),('Delete',self.delete),('Front',lambda:self.layer(True)),('Back',lambda:self.layer(False))):
+            button=ttk.Button(row,text=text,command=command,padding=(8,6));button.pack(side='left',padx=(0,5));self.object_buttons.append(button)
+        self.properties=suite.card(parent,'Selected text');self.text=suite.text_editor(self.properties,6);self.text.bind('<<Modified>>',self.text_changed);self.text.bind('<Control-v>',self.paste_into_text);self.text.bind('<<Paste>>',self.paste_into_text)
+        self.font=tk.StringVar(value='14');self.bold=tk.BooleanVar();self.auto_fit=tk.BooleanVar(value=True);self.align=tk.StringVar(value='Left');self.valign=tk.StringVar(value='Middle')
+        row=ttk.Frame(self.properties,style='White.TFrame');row.pack(fill='x',pady=(10,6));ttk.Label(row,text='Font (pt)',style='Card.TLabel').pack(side='left');ttk.Spinbox(row,from_=6,to=72,textvariable=self.font,width=4).pack(side='left',padx=(5,14))
+        ttk.Checkbutton(row,text='Bold',variable=self.bold).pack(side='left',padx=(0,12));ttk.Checkbutton(row,text='Auto fit',variable=self.auto_fit).pack(side='left')
+        row=ttk.Frame(self.properties,style='White.TFrame');row.pack(fill='x')
+        ttk.Combobox(row,textvariable=self.align,values=('Left','Center','Right'),state='readonly',width=12).pack(side='left',padx=(0,8));ttk.Combobox(row,textvariable=self.valign,values=('Top','Middle','Bottom'),state='readonly',width=12).pack(side='left')
+        self.properties.pack_forget()
+        for variable in (self.font,self.bold,self.auto_fit,self.align,self.valign):variable.trace_add('write',self.format_changed)
+        self.stock.trace_add('write',self.stock_changed)
+        self.canvas=tk.Canvas(suite.preview_host,bg='#edf2f7',highlightthickness=0,takefocus=True)
+        self.canvas.bind('<Configure>',lambda e:self.draw(self.suite.preview));self.canvas.bind('<Button-1>',self.press);self.canvas.bind('<B1-Motion>',self.motion);self.canvas.bind('<ButtonRelease-1>',self.release);self.canvas.bind('<Motion>',self.hover);self.canvas.bind('<Double-1>',self.edit_selected)
+        self.canvas.bind('<KeyPress>',self.keyboard);self.canvas.bind('<Control-v>',lambda e:self.paste() or 'break');self.canvas.bind('<Control-z>',lambda e:self.undo() or 'break')
+        self.tools=ttk.Frame(suite.preview_card,style='White.TFrame');row=ttk.Frame(self.tools,style='White.TFrame');row.pack(fill='x',pady=(8,5));ttk.Label(row,text='Box',style='Card.TLabel').pack(side='left')
+        ttk.Button(row,text='−',width=3,command=lambda:self.resize_factor(.9)).pack(side='left',padx=4);ttk.Button(row,text='+',width=3,command=lambda:self.resize_factor(1.1)).pack(side='left')
+        movement=ttk.Frame(self.tools,style='White.TFrame');movement.pack(fill='x');alignment=ttk.Frame(movement,style='White.TFrame');alignment.pack(side='left');self.icons=[]
+        for index,action in enumerate(('left','center','right','top','middle','bottom')):
+            icon=alignment_icon(suite.root,action);self.icons.append(icon);ttk.Button(alignment,text='Align '+action,image=icon,compound='none',padding=(6,4),command=lambda value=action:self.align_object(value)).grid(row=index//3,column=index%3,padx=3,pady=4)
+        files=ttk.Frame(movement,style='White.TFrame');files.pack(side='right',padx=(16,0))
+        for text,command,row,col in (('Load layout…',self.load,0,0),('Save layout…',self.save,0,1),('Undo',self.undo,1,0),('Clear label',self.clear,1,1)):
+            button=ttk.Button(files,text=text,command=command,padding=(10,6));button.grid(row=row,column=col,sticky='ew',padx=3,pady=4)
+            if text=='Undo':self.undo_button=button
+        placement=[None]
+        def fit_actions(event):
+            wide=movement.winfo_width()>=alignment.winfo_reqwidth()+files.winfo_reqwidth()+20
+            if placement[0]==wide:return
+            placement[0]=wide;files.pack_forget();files.pack(side='right' if wide else 'bottom',anchor='e',before=alignment,padx=(16,0) if wide else 0,pady=0 if wide else (6,0))
+        movement.bind('<Configure>',fit_actions);files.bind('<Configure>',fit_actions)
+        self.refresh(rebuild=True,properties=True)
+
+    def warn(self,title,exc):messagebox.showwarning(title,str(exc) if isinstance(exc,ValueError) else 'The local operation could not be completed.',parent=self.suite.root)
+    def active(self):return self.suite.current==design.CATEGORY
+    def schedule(self):
+        if self.job:self.suite.root.after_cancel(self.job)
+        self.job=self.suite.root.after(150,self.preview)
+    def preview(self):
+        self.job=None
+        if self.active() and not self.suite.busy:self.suite.update_preview()
+    def refresh(self,rebuild=False,properties=False):
+        if rebuild:
+            self.sync=True
+            try:
+                for uid in self.objects.get_children():self.objects.delete(uid)
+                for item in self.doc.items:self.objects.insert('','end',iid=str(item.uid),text=item.name)
+                if self.doc.current():self.objects.selection_set(str(self.doc.selected));self.objects.see(str(self.doc.selected))
+            finally:self.sync=False
+        if properties:self.load_properties()
+        for button in self.object_buttons:button.configure(state='normal' if self.doc.current() else 'disabled')
+        self.undo_button.configure(state='normal' if self.doc.history else 'disabled');self.schedule()
+    def load_properties(self):
+        item=self.doc.current();self.error='';self.sync=True
+        try:
+            if item and item.kind=='text':
+                self.properties.pack(fill='x',pady=(0,12));self.text.delete('1.0','end');self.text.insert('1.0',item.text);self.text.edit_modified(False);self.text.edit_reset()
+                self.font.set(str(item.font));self.bold.set(item.bold);self.auto_fit.set(item.auto_fit);self.align.set(item.align.title());self.valign.set(item.valign.title())
+            else:self.properties.pack_forget()
+        finally:self.sync=False
+    def select(self,uid):
+        self.doc.select(uid)
+        if self.doc.current():self.objects.selection_set(str(uid));self.objects.see(str(uid))
+        else:
+            for old in self.objects.selection():self.objects.selection_remove(old)
+        self.load_properties();self.draw(self.suite.preview)
+        for button in self.object_buttons:button.configure(state='normal' if self.doc.current() else 'disabled')
+    def list_selected(self,event=None):
+        if self.sync or self.suite.busy:return
+        selected=self.objects.selection();uid=int(selected[0]) if selected else None
+        if uid!=self.doc.selected:self.select(uid)
+    def add_text(self):
+        if self.suite.busy:return
+        try:self.doc.add_text()
+        except ValueError as exc:self.warn('Add text',exc);return
+        self.refresh(True,True);self.text.focus_set()
+    def text_changed(self,event=None):
+        if not self.text.edit_modified():return
+        self.text.edit_modified(False)
+        if self.sync or self.suite.busy:return
+        item=self.doc.current()
+        if not item or item.kind!='text':return
+        try:self.doc.update(replace(item,text=design.plain_text(self.text.get('1.0','end-1c'))),token=(item.uid,'text'));self.error=''
+        except ValueError as exc:self.error=str(exc)
+        self.refresh()
+    def format_changed(self,*args):
+        if self.sync or self.suite.busy:return
+        item=self.doc.current()
+        if not item or item.kind!='text':return
+        try:self.doc.update(replace(item,font=int(self.font.get()),bold=self.bold.get(),auto_fit=self.auto_fit.get(),align=self.align.get().lower(),valign=self.valign.get().lower()),token=(item.uid,'format'));self.error=''
+        except (ValueError,tk.TclError):self.error='Choose a font from 6 to 72 pt and valid formatting.'
+        self.refresh()
+    def stock_changed(self,*args):
+        if self.sync or self.suite.busy:return
+        try:self.doc.change_stock(self.stock.get())
+        except ValueError as exc:self.warn('Label size',exc);return
+        self.suite.remember_stock(design.CATEGORY,self.stock.get());self.suite.update_stock_hint();self.refresh(True,True)
+    def add_image(self,image):
+        image=scaled(self.suite.api,image,design.MAX_IMAGE_SIDE,design.MAX_IMAGE_SIDE).thermal();self.doc.add_image(image);self.refresh(True,True);self.canvas.focus_set()
+    def paste(self):
+        if self.suite.busy:return
+        try:
+            owner=self.suite.root.winfo_id();kind=self.suite.api.clipboard_kind(owner)
+            if kind=='image':self.add_image(self.suite.api.paste_image(owner))
+            elif kind=='text':self.doc.add_text(self.suite.api.paste_text(owner));self.refresh(True,True);self.text.focus_set()
+            else:raise ValueError('Copy text or capture an image with Win + Shift + S, then paste.')
+        except (OSError,ValueError) as exc:self.warn('Paste',exc)
+    def paste_into_text(self,event=None):
+        if self.suite.busy:return 'break'
+        try:
+            owner=self.suite.root.winfo_id()
+            if self.suite.api.clipboard_kind(owner)=='image':self.paste();return 'break'
+            value=design.plain_text(self.suite.api.paste_text(owner));item=self.doc.current()
+            if not item or item.kind!='text':self.paste();return 'break'
+            selection=self.text.tag_ranges('sel');start,end=(selection[0],selection[1]) if selection else ('insert','insert')
+            result=design.plain_text(self.text.get('1.0',start)+value+self.text.get(end,'end-1c'))
+            self.doc.update(replace(item,text=result),token=(item.uid,'text'))
+            self.sync=True
+            try:self.text.delete(start,end);self.text.insert(start,value);self.text.edit_modified(False)
+            finally:self.sync=False
+            self.error='';self.refresh()
+        except (ValueError,OSError,tk.TclError) as exc:self.warn('Paste',exc)
+        return 'break'
+    def open_image(self):
+        if self.suite.busy:return
+        path=filedialog.askopenfilename(parent=self.suite.root,title='Open image',filetypes=[('Images','*.png *.jpg *.jpeg *.bmp *.gif')])
+        if path:
+            try:self.add_image(self.suite.api.load_image(local(path)))
+            except (OSError,ValueError) as exc:self.warn('Open image',exc)
+    def delete(self):
+        if not self.suite.busy:self.doc.delete();self.refresh(True,True)
+    def duplicate(self):
+        if self.suite.busy:return
+        item=self.doc.current()
+        if not item:return
+        try:
+            new=replace(item,uid=self.doc.next_id);new=design.moved(new,.04,.04);self.doc.commit(self.doc.items+[new],new.uid);self.doc.next_id+=1;self.refresh(True,True)
+        except ValueError as exc:self.warn('Duplicate',exc)
+    def layer(self,front):
+        if not self.suite.busy:self.doc.layer(front);self.refresh(True,False)
+    def clear(self):
+        if not self.suite.busy:self.doc.clear();self.refresh(True,True)
+    def undo(self):
+        if self.suite.busy:return
+        self.doc.undo();self.sync=True
+        try:self.stock.set(self.doc.stock)
+        finally:self.sync=False
+        self.suite.remember_stock(design.CATEGORY,self.doc.stock);self.suite.update_stock_hint();self.refresh(True,True)
+    def align_object(self,action):
+        item=self.doc.current()
+        if item and not self.suite.busy:self.doc.update(design.aligned(item,action));self.refresh();self.canvas.focus_set()
+    def resize_factor(self,factor):
+        item=self.doc.current()
+        if not item or self.suite.busy:return
+        w=min(1,max(.01,item.w*factor));h=min(1,max(.01,item.h*factor));self.doc.update(replace(item,x=min(item.x,1-w),y=min(item.y,1-h),w=w,h=h));self.refresh()
+    def image(self):
+        self.cache={key:value for key,value in self.cache.items() if key[0]==self.doc.revision}
+        if self.error:raise ValueError(self.error)
+        key=(self.doc.revision,False)
+        if key not in self.cache:
+            try:value=design.render(self.suite.api,self.doc.stock,self.doc.items)
+            except ValueError as exc:value=str(exc)
+            self.cache={key:value}
+        value=self.cache[key]
+        if isinstance(value,str):raise ValueError(value)
+        return value
+    def show(self,visible):
+        self.drag=None
+        if visible:self.suite.preview_label.pack_forget();self.canvas.pack(fill='both',expand=True);self.tools.pack(fill='x',before=self.suite.stock_hint);self.draw(None)
+        else:self.canvas.pack_forget();self.tools.pack_forget()
+    def draw(self,image=None):
+        if not self.active():return
+        self.cache={key:value for key,value in self.cache.items() if key[0]==self.doc.revision}
+        c=self.canvas;c.delete('all');self.photos=[];self.handles={};(width,height),_=design.STOCKS[self.doc.stock]
+        if image is not None and (image.width,image.height)!=(width,height):image=None
+        ratio=min(max(32,c.winfo_width()-24)/width,max(32,c.winfo_height()-24)/height);w=max(1,round(width*ratio));h=max(1,round(height*ratio));self.scale=(w/width,h/height);self.origin=((c.winfo_width()-w)/2,(c.winfo_height()-h)/2);ox,oy=self.origin
+        try:
+            if image is None:
+                key=(self.doc.revision,True)
+                if key not in self.cache:self.cache[key]=design.render(self.suite.api,self.doc.stock,self.doc.items,partial=True)
+                image=self.cache[key]
+            preview=scaled(self.suite.api,image,w,h,upscale=True);photo=tk.PhotoImage(data=preview.ppm(),format='PPM');self.photos.append(photo);w,h=preview.width,preview.height;self.scale=(w/width,h/height);self.origin=((c.winfo_width()-w)/2,(c.winfo_height()-h)/2);ox,oy=self.origin;c.create_image(ox,oy,anchor='nw',image=photo)
+        except (ValueError,OSError,tk.TclError):c.create_rectangle(ox,oy,ox+w,oy+h,fill='white',outline='')
+        c.create_rectangle(ox,oy,ox+w,oy+h,outline='#bac9da')
+        for item in self.doc.items:
+            x,y,bw,bh=design.rect(item,self.doc.stock);sx,sy=self.scale;x=ox+x*sx;y=oy+y*sy;bw*=sx;bh*=sy
+            if item.kind=='text' and not item.text.strip():c.create_rectangle(x,y,x+bw,y+bh,outline='#ccd7e3',dash=(3,3));c.create_text(x+bw/2,y+bh/2,text=item.name,fill='#718198')
+            if item.uid!=self.doc.selected:continue
+            c.create_rectangle(x,y,x+bw,y+bh,outline='#2374ab',width=2)
+            for handle,hx,hy in (('nw',x,y),('n',x+bw/2,y),('ne',x+bw,y),('e',x+bw,y+bh/2),('se',x+bw,y+bh),('s',x+bw/2,y+bh),('sw',x,y+bh),('w',x,y+bh/2)):
+                self.handles[handle]=(hx,hy);c.create_rectangle(hx-4,hy-4,hx+4,hy+4,fill='white',outline='#2374ab')
+    def point(self,event):
+        width,height=design.STOCKS[self.doc.stock][0];ox,oy=self.origin;sx,sy=self.scale
+        return (event.x-ox)/(width*sx),(event.y-oy)/(height*sy)
+    def press(self,event):
+        if self.suite.busy:return
+        self.canvas.focus_set();self.drag=None;item=self.doc.current()
+        for handle,(x,y) in self.handles.items():
+            if abs(event.x-x)<=7 and abs(event.y-y)<=7 and item:self.drag=('resize',item,event.x,event.y,handle,False);return
+        x,y=self.point(event)
+        for item in reversed(self.doc.items):
+            if item.x<=x<=item.x+item.w and item.y<=y<=item.y+item.h:self.select(item.uid);self.drag=('move',item,event.x,event.y,None,False);return
+        self.select(None)
+    def motion(self,event):
+        if not self.drag or self.suite.busy:return
+        kind,item,x,y,handle,saved=self.drag;width,height=design.STOCKS[self.doc.stock][0];sx,sy=self.scale;dx=(event.x-x)/(width*sx);dy=(event.y-y)/(height*sy)
+        moved=design.resized(item,handle,dx,dy,self.doc.stock) if kind=='resize' else design.moved(item,dx,dy)
+        if moved==self.doc.current():return
+        if not saved:self.doc.remember();self.drag=(kind,item,x,y,handle,True)
+        self.doc.update(moved,record=False);self.preview()
+    def release(self,event=None):self.drag=None;self.refresh()
+    def hover(self,event):
+        handle=any(abs(event.x-x)<=7 and abs(event.y-y)<=7 for x,y in self.handles.values());x,y=self.point(event)
+        inside=any(item.x<=x<=item.x+item.w and item.y<=y<=item.y+item.h for item in self.doc.items)
+        self.canvas.configure(cursor='crosshair' if handle else 'fleur' if inside else 'arrow')
+    def edit_selected(self,event=None):
+        item=self.doc.current()
+        if item and item.kind=='text':self.text.focus_set()
+    def keyboard(self,event):
+        if self.suite.busy or not self.active() or event.widget is not self.canvas:return
+        if event.keysym in ('Delete','BackSpace'):self.delete();return 'break'
+        directions={'Left':(-1,0),'Right':(1,0),'Up':(0,-1),'Down':(0,1)};item=self.doc.current()
+        if item and event.keysym in directions and not event.state & (4|8):
+            width,height=design.STOCKS[self.doc.stock][0];dx,dy=directions[event.keysym];step=10 if event.state&1 else 1;self.doc.update(design.moved(item,dx*step/width,dy*step/height),token=(item.uid,'nudge'));self.preview();return 'break'
+    def save(self):
+        if self.suite.busy:return
+        if self.error:self.warn('Save design',ValueError(self.error));return
+        name=simpledialog.askstring('Save designer layout','Layout name:',initialvalue=self.template_name,parent=self.suite.root)
+        if not name:return
+        try:
+            path=local(self.suite.package/designer_files.RELATIVE/designer_files.filename(name))
+            if path.exists() and not messagebox.askyesno('Replace layout','Replace the saved design with this name?',parent=self.suite.root):return
+            path=designer_files.save(self.suite.package,name,self.doc.stock,self.doc.items);self.template_name=path.stem;self.suite.status.configure(text='Design saved.')
+        except (OSError,ValueError) as exc:self.warn('Save design',exc)
+    def load(self):
+        if self.suite.busy:return
+        from .designer_library_ui import choose_design
+        choose_design(self.suite.root,self.suite.package,self.apply_layout)
+    def apply_layout(self,path,stock,items):
+        if self.suite.busy:return
+        self.doc.restore(stock,items);self.template_name=path.stem;self.sync=True
+        try:self.stock.set(stock)
+        finally:self.sync=False
+        self.suite.remember_stock(design.CATEGORY,stock);self.suite.update_stock_hint();self.refresh(True,True)

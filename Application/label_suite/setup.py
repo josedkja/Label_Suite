@@ -220,7 +220,7 @@ def install(root, notify=lambda text:None, progress=lambda value:None, component
             phase=5;event(log,'install_phase',phase=phase);notify('Verifying copied file checksums…');verify_package(stage,lambda v:progress(60+v*20))
             notify('Applying the selected application components…');stage_components(stage,components);verify_package(stage)
             from .saved_layouts import preserve
-            notify('Preserving saved QR layouts…')
+            notify('Preserving saved layouts…')
             preserve(data_path('RetainedLayouts'),stage);preserve(destination,stage)
             phase=7;event(log,'install_phase',phase=phase);progress(85)
             with nullcontext():  # App lock is already held by shutdown until setup finishes.
@@ -314,7 +314,7 @@ def cleanup(root,instance,helper):
                 event(log,'uninstall_begin');progress(15)
                 with closed_application(api,root,notify):
                     from .saved_layouts import preserve
-                    notify('Retaining saved QR layouts with user data…');preserve(root,data_path('RetainedLayouts'))
+                    notify('Retaining saved layouts with user data…');preserve(root,data_path('RetainedLayouts'))
                     notify('Removing application and private runtime…');progress(35)
                     # Parent uninstaller can retain a DLL briefly. Retry while keeping both locks.
                     import time

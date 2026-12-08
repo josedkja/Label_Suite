@@ -110,8 +110,8 @@ def verify_application(root,number,progress=lambda value:None,allow_layouts=Fals
     files=obj.get('files')
     if obj.get('version')!=number or not isinstance(files,dict) or not 0<len(files)<MAX_FILES:raise UpdateError('Package version or manifest is invalid.')
     if any(name.casefold().startswith('layouts/') for name in files):raise UpdateError('User layouts cannot be included in a release manifest.')
-    from .saved_layouts import user_files
-    data={p.relative_to(root).as_posix() for p in user_files(root)} if allow_layouts else set()
+    from .saved_layouts import data_files
+    data={p.relative_to(root).as_posix() for p in data_files(root)} if allow_layouts else set()
     actual={p.relative_to(root).as_posix() for p in root.rglob('*') if p.is_file() and p.relative_to(root).as_posix() not in {'MANIFEST.json','INSTALL-ID'}|data}
     if actual!=set(files) or not REQUIRED<=set(files):raise UpdateError('The complete application/runtime package is required.')
     for index,(name,digest) in enumerate(files.items(),1):

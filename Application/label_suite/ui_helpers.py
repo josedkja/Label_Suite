@@ -1,4 +1,5 @@
 """Compact page switching and scrollbars shown only for overflowing content."""
+import tkinter as tk
 from tkinter import ttk
 
 class AutoScrollbar(ttk.Scrollbar):
@@ -30,3 +31,16 @@ class StackedPages(ttk.Frame):
         for item in self.pages:item.pack_forget()
         self.current=target;target.pack(fill='both',expand=True)
         self.event_generate('<<NotebookTabChanged>>',when='tail')
+
+
+def alignment_icon(owner,action):
+    image=tk.PhotoImage(master=owner,width=24,height=24)
+    for offset,length in enumerate((18,12,16)):
+        if action in ('left','center','right'):
+            x=3 if action=='left' else (24-length)//2 if action=='center' else 21-length
+            image.put('#173b63',to=(x,4+offset*7,x+length,6+offset*7))
+        else:
+            y=3 if action=='top' else (24-length)//2 if action=='middle' else 21-length
+            image.put('#173b63',to=(4+offset*7,y,6+offset*7,y+length))
+    return image
+

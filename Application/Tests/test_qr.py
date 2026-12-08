@@ -83,7 +83,7 @@ class QRTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             path=Path(folder)/'settings.json';old=['Visitor','Mailing Address','Student Device','Docu Cam','Shipping Label']
             path.write_text(json.dumps({'order':old,'printers':{'Visitor':'Example queue'},'enabled':{'Docu Cam':False}}))
-            loaded=load_settings(path);self.assertEqual(loaded['order'],old+['QR Generator','2×1 Label Editor']);self.assertEqual(loaded['printers']['Visitor'],'Example queue');self.assertFalse(loaded['enabled']['Docu Cam'])
+            loaded=load_settings(path);self.assertEqual(loaded['order'],old+['QR Generator','Label Designer']);self.assertEqual(loaded['printers']['Visitor'],'Example queue');self.assertFalse(loaded['enabled']['Docu Cam'])
             loaded['enabled']['QR Generator']=False;loaded['printers']['QR Generator']='QR example queue';save_settings(path,loaded)
             loaded=load_settings(path);self.assertNotIn('QR Generator',visible_categories(loaded));self.assertEqual(loaded['printers']['QR Generator'],'QR example queue')
     def test_export_remains_under_local_path_guard(self):

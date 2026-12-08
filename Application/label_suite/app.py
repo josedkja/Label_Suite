@@ -16,7 +16,7 @@ from .security import local, data_path, load_settings, save_settings, event, exp
 from .windows import API, Mutex, Printer, scaled
 from . import render, qr
 from .label_stock import stock_name,PAPER_SIZES
-from .text_label import CATEGORY as TEXT_LABEL_CATEGORY
+from .label_designer import CATEGORY as DESIGNER_CATEGORY
 from .ui_helpers import AutoScrollbar,StackedPages
 from .setup import SETUP_LOCK, APP_LOCK, CLOSE_EVENT
 
@@ -86,7 +86,7 @@ class Suite:
         ttk.Button(footer,text='⚙  Settings',command=self.open_settings).grid(row=0,column=2,sticky='e',padx=(12,0))
         root.bind_all('<MouseWheel>',self.mousewheel,add='+')
         self.views={};self.student_fields={k:tk.StringVar() for k in ('name','email','old_serial','old_tag','serial','tag')};self.incident=tk.StringVar(value='Broken')
-        self.student_editor();self.docu_editor();self.visitor_editor();self.address_editor();self.shipping_editor();self.qr_editor();self.text_label_editor_view()
+        self.student_editor();self.docu_editor();self.visitor_editor();self.address_editor();self.shipping_editor();self.qr_editor();self.label_designer_view()
         self.rebuild_navigation();self.select(visible_categories(self.settings)[0])
         root.protocol('WM_DELETE_WINDOW',self.close)
         root.bind_all('<Control-v>',self.paste_key,add='+')
@@ -426,14 +426,16 @@ class Suite:
         f=self.new_view('QR Generator')
         self.inline_qr=InlineQR(self,f);self.qr_paper=self.inline_qr.stock
 
-    def text_label_editor_view(self):
-        from .text_label_ui import TextLabelEditor
-        self.text_label_editor=TextLabelEditor(self,self.new_view(TEXT_LABEL_CATEGORY))
+    def label_designer_view(self):
+        from .label_designer_ui import LabelDesigner
+        self.label_designer=LabelDesigner(self,self.new_view(DESIGNER_CATEGORY))
 
     def qr_preview(self):
         self.inline_qr.draw()
 
     def paste_key(self,event):
+        if self.current==DESIGNER_CATEGORY and event.widget.winfo_toplevel()==self.root:
+            self.label_designer.paste();return 'break'
         if self.current=='Shipping Label' and event.widget.winfo_toplevel()==self.root:
             self.paste_shipping();return 'break'
 
@@ -489,9 +491,9 @@ class Suite:
         self.copies.set(self.category_copies[name])
         for button in self.nav_buttons:button.state(['selected' if button.cget('text')==name else '!selected'])
         self.copies_caption.configure(text='Copies each' if name=='Visitor' else 'Copies')
-        self.preview_host.configure(height=300 if name=='QR Generator' else 330 if name=='Shipping Label' else 245)
+        self.preview_host.configure(height=360 if name==DESIGNER_CATEGORY else 300 if name=='QR Generator' else 330 if name=='Shipping Label' else 245)
         self.inline_qr.show(name=='QR Generator')
-        self.text_label_editor.show(name==TEXT_LABEL_CATEGORY)
+        self.label_designer.show(name==DESIGNER_CATEGORY)
         self.update_stock_hint();self.canvas.yview_moveto(0);self.update_preview()
         self.root.after_idle(self.workspace_resize)
 
@@ -525,7 +527,7 @@ class Suite:
     def make_images(self,all_visitors=False):
         c=self.current
         def fitted(image):return render.stock_label(self.api,image,c,stock_name(self.settings,c))
-        if c==TEXT_LABEL_CATEGORY:return [self.text_label_editor.image()]
+        if c==DESIGNER_CATEGORY:return [self.label_designer.image()]
         if c=='Student Device':
             if self.problem:raise InputError(self.problem)
             return [fitted(render.device(self.api,c,self.student_model().label()))]
@@ -546,9 +548,12 @@ class Suite:
 
     def update_stock_hint(self):
         text=self.paper.get()
-        if self.current in ('Student Device','Docu Cam','Visitor','Mailing Address',TEXT_LABEL_CATEGORY):
-            name=stock_name(self.settings,self.current);dpi=203 if self.current in ('Student Device','Docu Cam',TEXT_LABEL_CATEGORY) else 300
+        if self.current in ('Student Device','Docu Cam','Visitor','Mailing Address'):
+            name=stock_name(self.settings,self.current);dpi=203 if self.current in ('Student Device','Docu Cam') else 300
             text=name.replace(' x ',' × ')+f'  ·  {dpi} dpi'
+        if self.current==DESIGNER_CATEGORY:
+            from .label_designer import STOCKS
+            value=self.label_designer.stock.get();text=value.replace(' x ',' × ')+f'  ·  {STOCKS[value][1]} dpi'
         if self.current=='QR Generator':text=self.qr_paper.get()
         self.stock_hint.configure(text=text)
 
@@ -603,7 +608,7 @@ class Suite:
                 if issues:self.print_button.configure(state='disabled');self.status.configure(text='Correct or exclude incomplete batch rows before printing.')
         except (ValueError,OSError) as error:
             self.preview=None;self.photo=None;self.preview_label.configure(image='',text='Your label will appear here')
-            if self.current==TEXT_LABEL_CATEGORY:self.text_label_editor.draw(None)
+            if self.current==DESIGNER_CATEGORY:self.label_designer.draw(None)
             self.preview_message.configure(text=str(error) if isinstance(error,ValueError) else 'The label could not be rendered.')
             issues=self.required_issues()
             self.preview_message.configure(text='Please review:\n'+'\n'.join('• '+v for v in issues) if issues else self.preview_message.cget('text'))
@@ -651,8 +656,8 @@ class Suite:
         if self.current=='QR Generator':
             if hasattr(self,'inline_qr'):self.inline_qr.draw()
             return
-        if self.current==TEXT_LABEL_CATEGORY:
-            self.text_label_editor.draw(self.preview);return
+        if self.current==DESIGNER_CATEGORY:
+            self.label_designer.draw(self.preview);return
         if not self.preview:return
         try:
             w=max(100,min(650,self.preview_label.winfo_width()-16));h=max(80,self.preview_host.winfo_height()-40)
@@ -674,7 +679,8 @@ class Suite:
                 images=None
             else:images=self.make_images(all_visitors=True)
             selected_stock=stock_name(self.settings,category)
-            paper=PAPER_SIZES[selected_stock] if category in ('Student Device','Docu Cam','Visitor','Mailing Address',TEXT_LABEL_CATEGORY) else PAPER_SIZES[self.paper.get()]
+            paper=PAPER_SIZES[selected_stock] if category in ('Student Device','Docu Cam','Visitor','Mailing Address',DESIGNER_CATEGORY) else PAPER_SIZES[self.paper.get()]
+            if category==DESIGNER_CATEGORY:paper=PAPER_SIZES[self.label_designer.stock.get()]
             if category=='QR Generator':paper=qr.STOCKS[self.qr_paper.get()][0]
             inventory=None
             if category=='Docu Cam':
@@ -827,6 +833,7 @@ class Suite:
             except (OSError,ValueError) as e:event(self.logs,'settings_failed',error=e);messagebox.showerror('Settings','Settings were not changed. Check local write access.',parent=d);return
             self.settings=next_settings;event(self.logs,'settings_saved')
             self.paper.set(categories['stocks']['Shipping Label'])
+            self.label_designer.stock.set(categories['stocks'][DESIGNER_CATEGORY])
             if self.qr_paper.get()!=categories['stocks']['QR Generator']:
                 self.qr_paper.set(categories['stocks']['QR Generator']);self.inline_qr.reset()
             self.rebuild_navigation();d.destroy();self.select(self.current)

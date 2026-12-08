@@ -141,6 +141,31 @@ class API:
             finally:self.GdipBitmapUnlockBits(img,C.byref(data))
         finally:self.GdipDisposeImage(img)
 
+    def clipboard_kind(self,owner=0):
+        self.check(self.OpenClipboard(owner))
+        try:
+            if self.IsClipboardFormatAvailable(8):return 'image'
+            if self.IsClipboardFormatAvailable(13):return 'text'
+            return None
+        finally:self.CloseClipboard()
+
+    def paste_text(self,owner=0,limit=4000):
+        self.check(self.OpenClipboard(owner))
+        try:
+            if not self.IsClipboardFormatAvailable(13):raise ValueError('The clipboard does not contain plain text.')
+            handle=self.check(self.GetClipboardData(13));size=self.GlobalSize(handle)
+            if size<2 or size>limit*4+2 or size%2:raise ValueError('Clipboard text exceeds the text-box limit or is invalid.')
+            pointer=self.check(self.GlobalLock(handle))
+            try:
+                raw=C.string_at(pointer,size);end=next((i for i in range(0,size,2) if raw[i:i+2]==b'\0\0'),None)
+                if end is None:raise ValueError('Clipboard text is not terminated.')
+                try:text=raw[:end].decode('utf-16-le')
+                except UnicodeError:raise ValueError('Clipboard text is invalid.') from None
+                if len(text)>limit:raise ValueError('Use up to 4,000 characters per text box.')
+                return text
+            finally:self.GlobalUnlock(handle)
+        finally:self.CloseClipboard()
+
     def paste_image(self,owner=0):
         self.check(self.OpenClipboard(owner))
         try:

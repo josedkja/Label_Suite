@@ -155,6 +155,7 @@ def address(text):
 def category_order(values):
     from . import CATEGORIES
     default = list(CATEGORIES)
+    if isinstance(values,list):values=['Label Designer' if value=='2×1 Label Editor' else value for value in values]
     if not isinstance(values, list) or not 4<=len(values)<=len(default) or any(not isinstance(v,str) for v in values) or len(set(values)) != len(values) or any(v not in default for v in values):
         return default
     return values + [v for v in default if v not in values]

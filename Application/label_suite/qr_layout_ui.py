@@ -7,17 +7,7 @@ from tkinter import ttk,filedialog,messagebox,simpledialog
 from . import qr,qr_layout as layout
 from .security import local,atomic_bytes
 from .windows import scaled
-
-def alignment_icon(owner,action):
-    image=tk.PhotoImage(master=owner,width=24,height=24)
-    for offset,length in enumerate((18,12,16)):
-        if action in ('left','center','right'):
-            x=3 if action=='left' else (24-length)//2 if action=='center' else 21-length
-            image.put('#173b63',to=(x,4+offset*7,x+length,6+offset*7))
-        else:
-            y=3 if action=='top' else (24-length)//2 if action=='middle' else 21-length
-            image.put('#173b63',to=(4+offset*7,y,6+offset*7,y+length))
-    return image
+from .ui_helpers import alignment_icon
 
 
 def signature(entry):

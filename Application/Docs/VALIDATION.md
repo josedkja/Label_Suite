@@ -1,4 +1,4 @@
-# Label Suite 3.0.37 — validation
+# Label Suite 3.0.38 — validation
 
 The full Windows ZIP is checked for CRC errors, exact manifest hashes and local launcher/documentation paths. Runtime/icons are compared byte-for-byte with the previously verified bundle. Publisher validates the final full ZIP, and source generation excludes Runtime and installation state while retaining icons, code and current documentation.
 
@@ -10,7 +10,9 @@ Eight new default-size checks cover legacy defaults, persistence for all categor
 
 The single-block editor tests were replaced with document and widget tests for the new multi-object designer. Coverage includes independent text formatting, normalized geometry, resizing/movement/alignment bounds, layer order, Undo and image-memory limits, complete saved-design roundtrips, PNG CRC/format/decompression bounds, rejection of external image references, local filename/link guards, legacy editor settings migration, clipboard allocation checks before reads, selected-format print submission and native text alignment flags. Headless widget tests cover Add/Paste, text insertion, image objects, drag/resize/keyboard/delete/Undo, stock changes, saved-layout actions and bounded render caching.
 
-The complete automated suites pass **265 tests (249 application, 16 Publisher)**. Native Windows clipboard interactions, actual DPI rendering and physical printing remain acceptance requirements.
+Content-fitting regressions cover expansion/contraction while typing, font/bold/multiline metrics, natural word wrapping, bounds on each stock, proportional image bounds, Size controls, Undo, native GDI flags/font resource release, legacy saved-layout refitting and failed-stock-change recovery.
+
+The complete automated suites pass **276 tests (260 application, 16 Publisher)**. Native Windows clipboard interactions, actual DPI rendering and physical printing remain acceptance requirements.
 
 The student paste tests continue to cover browser file-input placeholders without storing real student data in fixtures.
 

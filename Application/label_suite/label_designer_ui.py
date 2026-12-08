@@ -24,18 +24,18 @@ class LabelDesigner:
         for text,command in (('Duplicate',self.duplicate),('Delete',self.delete),('Front',lambda:self.layer(True)),('Back',lambda:self.layer(False))):
             button=ttk.Button(row,text=text,command=command,padding=(8,6));button.pack(side='left',padx=(0,5));self.object_buttons.append(button)
         self.properties=suite.card(parent,'Selected text');self.text=suite.text_editor(self.properties,6);self.text.bind('<<Modified>>',self.text_changed);self.text.bind('<Control-v>',self.paste_into_text);self.text.bind('<<Paste>>',self.paste_into_text)
-        self.font=tk.StringVar(value='14');self.bold=tk.BooleanVar();self.auto_fit=tk.BooleanVar(value=True);self.align=tk.StringVar(value='Left');self.valign=tk.StringVar(value='Middle')
+        self.font=tk.StringVar(value='14');self.bold=tk.BooleanVar();self.align=tk.StringVar(value='Left');self.valign=tk.StringVar(value='Middle')
         row=ttk.Frame(self.properties,style='White.TFrame');row.pack(fill='x',pady=(10,6));ttk.Label(row,text='Font (pt)',style='Card.TLabel').pack(side='left');ttk.Spinbox(row,from_=6,to=72,textvariable=self.font,width=4).pack(side='left',padx=(5,14))
-        ttk.Checkbutton(row,text='Bold',variable=self.bold).pack(side='left',padx=(0,12));ttk.Checkbutton(row,text='Auto fit',variable=self.auto_fit).pack(side='left')
+        ttk.Checkbutton(row,text='Bold',variable=self.bold).pack(side='left',padx=(0,12))
         row=ttk.Frame(self.properties,style='White.TFrame');row.pack(fill='x')
         ttk.Combobox(row,textvariable=self.align,values=('Left','Center','Right'),state='readonly',width=12).pack(side='left',padx=(0,8));ttk.Combobox(row,textvariable=self.valign,values=('Top','Middle','Bottom'),state='readonly',width=12).pack(side='left')
         self.properties.pack_forget()
-        for variable in (self.font,self.bold,self.auto_fit,self.align,self.valign):variable.trace_add('write',self.format_changed)
+        for variable in (self.font,self.bold,self.align,self.valign):variable.trace_add('write',self.format_changed)
         self.stock.trace_add('write',self.stock_changed)
         self.canvas=tk.Canvas(suite.preview_host,bg='#edf2f7',highlightthickness=0,takefocus=True)
         self.canvas.bind('<Configure>',lambda e:self.draw(self.suite.preview));self.canvas.bind('<Button-1>',self.press);self.canvas.bind('<B1-Motion>',self.motion);self.canvas.bind('<ButtonRelease-1>',self.release);self.canvas.bind('<Motion>',self.hover);self.canvas.bind('<Double-1>',self.edit_selected)
         self.canvas.bind('<KeyPress>',self.keyboard);self.canvas.bind('<Control-v>',lambda e:self.paste() or 'break');self.canvas.bind('<Control-z>',lambda e:self.undo() or 'break')
-        self.tools=ttk.Frame(suite.preview_card,style='White.TFrame');row=ttk.Frame(self.tools,style='White.TFrame');row.pack(fill='x',pady=(8,5));ttk.Label(row,text='Box',style='Card.TLabel').pack(side='left')
+        self.tools=ttk.Frame(suite.preview_card,style='White.TFrame');row=ttk.Frame(self.tools,style='White.TFrame');row.pack(fill='x',pady=(8,5));ttk.Label(row,text='Size',style='Card.TLabel').pack(side='left')
         ttk.Button(row,text='−',width=3,command=lambda:self.resize_factor(.9)).pack(side='left',padx=4);ttk.Button(row,text='+',width=3,command=lambda:self.resize_factor(1.1)).pack(side='left')
         movement=ttk.Frame(self.tools,style='White.TFrame');movement.pack(fill='x');alignment=ttk.Frame(movement,style='White.TFrame');alignment.pack(side='left');self.icons=[]
         for index,action in enumerate(('left','center','right','top','middle','bottom')):
@@ -54,6 +54,15 @@ class LabelDesigner:
 
     def warn(self,title,exc):messagebox.showwarning(title,str(exc) if isinstance(exc,ValueError) else 'The local operation could not be completed.',parent=self.suite.root)
     def active(self):return self.suite.current==design.CATEGORY
+    def fit_item(self,item,stock=None):
+        try:return design.fit_content(self.suite.api,stock or self.doc.stock,item)
+        except OSError as exc:raise ValueError('Windows could not measure this object. Try again.') from exc
+    def sync_font(self):
+        item=self.doc.current()
+        if not item or item.kind!='text':return
+        self.sync=True
+        try:self.font.set(str(item.font))
+        finally:self.sync=False
     def schedule(self):
         if self.job:self.suite.root.after_cancel(self.job)
         self.job=self.suite.root.after(150,self.preview)
@@ -76,7 +85,7 @@ class LabelDesigner:
         try:
             if item and item.kind=='text':
                 self.properties.pack(fill='x',pady=(0,12));self.text.delete('1.0','end');self.text.insert('1.0',item.text);self.text.edit_modified(False);self.text.edit_reset()
-                self.font.set(str(item.font));self.bold.set(item.bold);self.auto_fit.set(item.auto_fit);self.align.set(item.align.title());self.valign.set(item.valign.title())
+                self.font.set(str(item.font));self.bold.set(item.bold);self.align.set(item.align.title());self.valign.set(item.valign.title())
             else:self.properties.pack_forget()
         finally:self.sync=False
     def select(self,uid):
@@ -92,7 +101,9 @@ class LabelDesigner:
         if uid!=self.doc.selected:self.select(uid)
     def add_text(self):
         if self.suite.busy:return
-        try:self.doc.add_text()
+        try:
+            item=self.fit_item(design.Item(self.doc.next_id,'text',x=.08,y=.08))
+            self.doc.commit(self.doc.items+[item],item.uid);self.doc.next_id+=1
         except ValueError as exc:self.warn('Add text',exc);return
         self.refresh(True,True);self.text.focus_set()
     def text_changed(self,event=None):
@@ -101,29 +112,42 @@ class LabelDesigner:
         if self.sync or self.suite.busy:return
         item=self.doc.current()
         if not item or item.kind!='text':return
-        try:self.doc.update(replace(item,text=design.plain_text(self.text.get('1.0','end-1c'))),token=(item.uid,'text'));self.error=''
+        try:self.doc.update(self.fit_item(replace(item,text=design.plain_text(self.text.get('1.0','end-1c')))),token=(item.uid,'text'));self.error='';self.sync_font()
         except ValueError as exc:self.error=str(exc)
         self.refresh()
     def format_changed(self,*args):
         if self.sync or self.suite.busy:return
         item=self.doc.current()
         if not item or item.kind!='text':return
-        try:self.doc.update(replace(item,font=int(self.font.get()),bold=self.bold.get(),auto_fit=self.auto_fit.get(),align=self.align.get().lower(),valign=self.valign.get().lower()),token=(item.uid,'format'));self.error=''
-        except (ValueError,tk.TclError):self.error='Choose a font from 6 to 72 pt and valid formatting.'
+        try:
+            fitted=self.fit_item(replace(item,font=int(self.font.get()),bold=self.bold.get(),auto_fit=True,align=self.align.get().lower(),valign=self.valign.get().lower()))
+            self.doc.update(fitted,token=(item.uid,'format'));self.error='';self.sync_font()
+        except ValueError as exc:self.error=str(exc) if str(exc).startswith(('Text ','Windows ')) else 'Choose a font from 6 to 72 pt and valid formatting.'
+        except tk.TclError:self.error='Choose a font from 6 to 72 pt and valid formatting.'
         self.refresh()
     def stock_changed(self,*args):
         if self.sync or self.suite.busy:return
-        try:self.doc.change_stock(self.stock.get())
-        except ValueError as exc:self.warn('Label size',exc);return
+        try:
+            stock=self.stock.get()
+            if stock==self.doc.stock:return
+            items=[self.fit_item(item,stock) for item in self.doc.items]
+            selected=self.doc.selected;self.doc.restore(stock,items);self.doc.select(selected)
+        except ValueError as exc:
+            self.sync=True
+            try:self.stock.set(self.doc.stock)
+            finally:self.sync=False
+            self.warn('Label size',exc);return
         self.suite.remember_stock(design.CATEGORY,self.stock.get());self.suite.update_stock_hint();self.refresh(True,True)
     def add_image(self,image):
-        image=scaled(self.suite.api,image,design.MAX_IMAGE_SIDE,design.MAX_IMAGE_SIDE).thermal();self.doc.add_image(image);self.refresh(True,True);self.canvas.focus_set()
+        image=scaled(self.suite.api,image,design.MAX_IMAGE_SIDE,design.MAX_IMAGE_SIDE).thermal();self.doc.add_image(image);self.doc.update(design.fit_content(self.suite.api,self.doc.stock,self.doc.current()),record=False);self.refresh(True,True);self.canvas.focus_set()
     def paste(self):
         if self.suite.busy:return
         try:
             owner=self.suite.root.winfo_id();kind=self.suite.api.clipboard_kind(owner)
             if kind=='image':self.add_image(self.suite.api.paste_image(owner))
-            elif kind=='text':self.doc.add_text(self.suite.api.paste_text(owner));self.refresh(True,True);self.text.focus_set()
+            elif kind=='text':
+                item=self.fit_item(design.Item(self.doc.next_id,'text',x=.08,y=.08,text=design.plain_text(self.suite.api.paste_text(owner))))
+                self.doc.commit(self.doc.items+[item],item.uid);self.doc.next_id+=1;self.refresh(True,True);self.text.focus_set()
             else:raise ValueError('Copy text or capture an image with Win + Shift + S, then paste.')
         except (OSError,ValueError) as exc:self.warn('Paste',exc)
     def paste_into_text(self,event=None):
@@ -135,7 +159,7 @@ class LabelDesigner:
             if not item or item.kind!='text':self.paste();return 'break'
             selection=self.text.tag_ranges('sel');start,end=(selection[0],selection[1]) if selection else ('insert','insert')
             result=design.plain_text(self.text.get('1.0',start)+value+self.text.get(end,'end-1c'))
-            self.doc.update(replace(item,text=result),token=(item.uid,'text'))
+            self.doc.update(self.fit_item(replace(item,text=result)),token=(item.uid,'text'));self.sync_font()
             self.sync=True
             try:self.text.delete(start,end);self.text.insert(start,value);self.text.edit_modified(False)
             finally:self.sync=False
@@ -173,7 +197,8 @@ class LabelDesigner:
     def resize_factor(self,factor):
         item=self.doc.current()
         if not item or self.suite.busy:return
-        w=min(1,max(.01,item.w*factor));h=min(1,max(.01,item.h*factor));self.doc.update(replace(item,x=min(item.x,1-w),y=min(item.y,1-h),w=w,h=h));self.refresh()
+        try:self.doc.update(design.scale_content(self.suite.api,self.doc.stock,item,factor));self.refresh(properties=True)
+        except (OSError,ValueError) as exc:self.warn('Resize object',exc)
     def image(self):
         self.cache={key:value for key,value in self.cache.items() if key[0]==self.doc.revision}
         if self.error:raise ValueError(self.error)
@@ -225,11 +250,19 @@ class LabelDesigner:
     def motion(self,event):
         if not self.drag or self.suite.busy:return
         kind,item,x,y,handle,saved=self.drag;width,height=design.STOCKS[self.doc.stock][0];sx,sy=self.scale;dx=(event.x-x)/(width*sx);dy=(event.y-y)/(height*sy)
-        moved=design.resized(item,handle,dx,dy,self.doc.stock) if kind=='resize' else design.moved(item,dx,dy)
+        if kind=='resize':
+            box=design.resized(item,handle,dx,dy,self.doc.stock)
+            if item.kind=='text':
+                factor=min(box.w/item.w,box.h/item.h) if len(handle)==2 else box.w/item.w if handle in ('e','w') else box.h/item.h
+                try:moved=design.scale_content(self.suite.api,self.doc.stock,item,factor)
+                except (OSError,ValueError):self.error='This object could not be resized. Try again.';self.schedule();return
+            else:moved=design.fit_content(self.suite.api,self.doc.stock,box)
+            moved=replace(moved,x=max(0,min(1-moved.w,item.x+item.w-moved.w if 'w' in handle else item.x)),y=max(0,min(1-moved.h,item.y+item.h-moved.h if 'n' in handle else item.y)))
+        else:moved=design.moved(item,dx,dy)
         if moved==self.doc.current():return
         if not saved:self.doc.remember();self.drag=(kind,item,x,y,handle,True)
         self.doc.update(moved,record=False);self.preview()
-    def release(self,event=None):self.drag=None;self.refresh()
+    def release(self,event=None):self.drag=None;self.refresh(properties=True)
     def hover(self,event):
         handle=any(abs(event.x-x)<=7 and abs(event.y-y)<=7 for x,y in self.handles.values());x,y=self.point(event)
         inside=any(item.x<=x<=item.x+item.w and item.y<=y<=item.y+item.h for item in self.doc.items)
@@ -259,6 +292,8 @@ class LabelDesigner:
         choose_design(self.suite.root,self.suite.package,self.apply_layout)
     def apply_layout(self,path,stock,items):
         if self.suite.busy:return
+        try:items=[self.fit_item(item,stock) for item in items]
+        except ValueError as exc:self.warn('Load design',exc);return
         self.doc.restore(stock,items);self.template_name=path.stem;self.sync=True
         try:self.stock.set(stock)
         finally:self.sync=False

@@ -1,4 +1,4 @@
-# Label Suite — Python 3.0.37
+# Label Suite — Python 3.0.38
 
 Complete Windows x64 package with Python 3.14.10, Tcl/Tk, icons, source and optional Maintainer Publisher.
 
@@ -10,9 +10,11 @@ Do not run from inside the ZIP. GitHub's generated source archive does not inclu
 
 ## This release
 
+**3.0.38:** Designer selection boxes automatically fit text and image content. Text/font/bold edits refit immediately; size handles and Size −/+ scale the content. Existing saved designs refit on load.
+
 **Label Designer** replaces the single-block 2×1 editor with a slide-style canvas. Add separate text boxes, paste text or screenshots, open local images, select objects from the canvas or list, drag and resize using handles, adjust each text box independently, duplicate/delete, change front/back order and Undo. Arrow keys move the selected object; Shift+arrow moves ten pixels. Print uses the same monochrome design frame shown in preview, without selection guides.
 
-Formats: **2×1**, **3.4×2.3** and **4×6 inches**. Changing size preserves relative object positions. The old editor's category order, enabled state and printer default migrate to Label Designer.
+Formats: **2×1**, **3.4×2.3** and **4×6 inches**. Changing size preserves relative object positions where possible and refits objects within the new label. The old editor's category order, enabled state and printer default migrate to Label Designer.
 
 Save layout stores the complete design—including text, embedded monochrome images, formatting, geometry and label size—locally under Layouts/Designer. Load layout shows named saved designs. Repair/update retains them; removal copies them to retained user data for later installation. Saved design files are excluded from Publisher source/release uploads. Unsaved designs stay only in memory.
 

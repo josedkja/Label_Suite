@@ -97,6 +97,34 @@ def aligned(item,action):
     raise ValueError('Choose an object alignment.')
 
 
+def fit_content(api,stock,item):
+    """Keep object bounds tight to printable content, with three pixels of text padding."""
+    validate(stock,[item]);(width,height),dpi=STOCKS[stock]
+    if item.kind=='image':
+        _,_,w,h=rect(item,stock)
+        _,_,w,h=print_fit(item.image.width,item.image.height,w,h,1,1)
+        result=replace(item,w=w/width,h=h/height)
+    else:
+        # Measure on a tiny surface: the font metrics do not depend on bitmap size.
+        with Surface(api,1,1) as surface:
+            for font in range(item.font,5,-1):
+                w,h=surface.measure_text(item.text if item.text.strip() else ' ',width-6,round(font*dpi/72),item.bold)
+                w=max(w,18) if not item.text.strip() else w
+                if w+6<=width and h+6<=height:break
+            else:raise ValueError(item.name+' is too large for this label. Shorten its text or choose a larger label size.')
+        result=replace(item,w=(w+6)/width,h=(h+6)/height,font=font)
+    return replace(result,x=min(result.x,1-result.w),y=min(result.y,1-result.h)).validate()
+
+
+def scale_content(api,stock,item,factor):
+    if item.kind=='text':
+        font=min(72,max(6,round(item.font*factor)))
+        if font==item.font and factor!=1:font=min(72,max(6,font+(1 if factor>1 else -1)))
+        return fit_content(api,stock,replace(item,font=font))
+    w=min(1,max(.01,item.w*factor));h=min(1,max(.01,item.h*factor))
+    return fit_content(api,stock,replace(item,x=min(item.x,1-w),y=min(item.y,1-h),w=w,h=h))
+
+
 class Document:
     def __init__(self,stock='2 x 1 in'):
         validate(stock,());self.stock=stock;self.items=[];self.selected=None;self.revision=0;self.next_id=1;self.history=[];self.coalesce=None

@@ -11,6 +11,7 @@ from label_suite import label_designer as d,designer_files
 from label_suite.label_designer_ui import LabelDesigner
 from label_suite.windows import Pixels
 from test_inline_qr_ui import Widget
+from test_designer_autosize import MetricsSurface
 
 class Control(Widget):
     def columnconfigure(self,*args,**kw):pass
@@ -58,6 +59,7 @@ class DesignerUI(unittest.TestCase):
         interp=tk.Tcl();host=Control();preview=Control();hint=Control(preview);text=Text();suite=SimpleNamespace(settings={},root=Mock(),current='Student Device',busy=False,preview=None,api=Mock(),package=Path('/synthetic/app'),preview_host=host,preview_card=preview,stock_hint=hint,preview_label=Control(),card=lambda parent,title:Control(parent),text_editor=lambda parent,height:text,remember_stock=Mock(),update_stock_hint=Mock(),update_preview=Mock(),status=Mock())
         suite.root.after.return_value='timer';suite.root.winfo_id.return_value=1
         stack=ExitStack();self.addCleanup(stack.close)
+        stack.enter_context(patch('label_suite.label_designer_ui.design.Surface',MetricsSurface))
         for name in ('Frame','Label','Combobox','Treeview','Spinbox','Button','Checkbutton'):stack.enter_context(patch('label_suite.label_designer_ui.ttk.'+name,Control))
         stack.enter_context(patch('label_suite.label_designer_ui.AutoScrollbar',Control));stack.enter_context(patch('label_suite.label_designer_ui.tk.Canvas',Control));stack.enter_context(patch('label_suite.label_designer_ui.alignment_icon',return_value=Mock()))
         for name in ('StringVar','BooleanVar'):
@@ -78,13 +80,13 @@ class DesignerUI(unittest.TestCase):
         with patch('label_suite.label_designer_ui.scaled',return_value=source):editor.paste()
         self.assertEqual(editor.doc.current().kind,'image');self.assertTrue(editor.doc.current().image.monochrome);self.assertFalse(editor.properties.packed)
     def test_drag_resize_keyboard_delete_and_undo(self):
-        editor,suite,text=self.fixture();editor.add_text();suite.current=d.CATEGORY;editor.origin=(0,0);editor.scale=(2,2);editor.handles={};editor.draw=Mock();item=editor.doc.current();w,h=d.STOCKS[editor.doc.stock][0]
-        editor.press(SimpleNamespace(x=(item.x+.05)*w*2,y=(item.y+.05)*h*2));editor.motion(SimpleNamespace(x=(item.x+.15)*w*2,y=(item.y+.15)*h*2));editor.release();self.assertAlmostEqual(editor.doc.current().x,item.x+.10)
+        editor,suite,text=self.fixture();editor.add_text();text.value='Test';text.modified=True;editor.text_changed();suite.current=d.CATEGORY;editor.origin=(0,0);editor.scale=(2,2);editor.handles={};editor.draw=Mock();item=editor.doc.current();w,h=d.STOCKS[editor.doc.stock][0]
+        editor.press(SimpleNamespace(x=(item.x+item.w/2)*w*2,y=(item.y+item.h/2)*h*2));editor.motion(SimpleNamespace(x=(item.x+item.w/2+.10)*w*2,y=(item.y+item.h/2+.10)*h*2));editor.release();self.assertAlmostEqual(editor.doc.current().x,item.x+.10)
         moved=editor.doc.current();editor.drag=('resize',moved,0,0,'se',False);editor.motion(SimpleNamespace(x=20,y=20));editor.release();self.assertGreater(editor.doc.current().w,moved.w)
         before=editor.doc.current();editor.keyboard(SimpleNamespace(widget=editor.canvas,keysym='Left',state=1));self.assertAlmostEqual(editor.doc.current().x,before.x-10/w)
         editor.keyboard(SimpleNamespace(widget=editor.canvas,keysym='Delete',state=0));self.assertFalse(editor.doc.items);editor.undo();self.assertEqual(len(editor.doc.items),1)
     def test_stock_switch_and_saved_layout_application_preserve_objects(self):
-        editor,suite,text=self.fixture();editor.add_text();item=editor.doc.current();editor.stock.set('3.4 x 2.3 in');self.assertEqual(editor.doc.stock,'3.4 x 2.3 in');self.assertEqual(editor.doc.items[0],item)
+        editor,suite,text=self.fixture();editor.add_text();item=editor.doc.current();editor.stock.set('3.4 x 2.3 in');self.assertEqual(editor.doc.stock,'3.4 x 2.3 in');self.assertEqual((editor.doc.current().text,editor.doc.current().font,editor.doc.current().x),(item.text,item.font,item.x));self.assertNotEqual(editor.doc.current().h,item.h)
         editor.apply_layout(Path('/synthetic/Restored.json'),'4 x 6 in',[d.Item(50,'text',text='Loaded')]);self.assertEqual(editor.doc.current().text,'Loaded');self.assertEqual(editor.stock.get(),'4 x 6 in');self.assertEqual(editor.template_name,'Restored');suite.remember_stock.assert_called_with(d.CATEGORY,'4 x 6 in')
     def test_cache_does_not_accumulate_during_invalid_properties_and_drag(self):
         editor,suite,text=self.fixture();suite.current=d.CATEGORY;editor.add_text();editor.error='Invalid font'
@@ -98,5 +100,20 @@ class DesignerUI(unittest.TestCase):
             with patch('label_suite.label_designer_ui.simpledialog.askstring',return_value='My design'):editor.save()
             path=Path(folder)/'Layouts/Designer/My design.json';self.assertTrue(path.exists());self.assertEqual(designer_files.read(path)[1][0].kind,'text')
         with patch('label_suite.designer_library_ui.choose_design') as chooser:editor.load();chooser.assert_called_once_with(suite.root,suite.package,editor.apply_layout)
+    def test_text_edits_format_and_size_keep_bounds_tight(self):
+        editor,suite,text=self.fixture();editor.add_text();text.value='Gen9';text.modified=True;editor.text_changed();small=editor.doc.current()
+        text.value='Generation 9';text.modified=True;editor.text_changed();self.assertGreater(editor.doc.current().w,small.w)
+        text.value='Gen9';text.modified=True;editor.text_changed();self.assertEqual(editor.doc.current(),small)
+        editor.font.set('22');larger=editor.doc.current();self.assertGreater(larger.w,small.w)
+        editor.resize_factor(1.1);self.assertGreater(editor.doc.current().font,larger.font);self.assertEqual(editor.font.get(),str(editor.doc.current().font))
+        editor.undo();self.assertEqual(editor.doc.current(),larger)
+    def test_old_layout_load_refits_before_alignment_and_save(self):
+        editor,suite,text=self.fixture();old=d.Item(20,'text',text='Gen9',w=.7,h=.6);editor.apply_layout(Path('/synthetic/Old.json'),'2 x 1 in',[old]);fitted=editor.doc.current()
+        self.assertLess(fitted.w,old.w);self.assertLess(fitted.h,old.h);editor.align_object('center');self.assertAlmostEqual(editor.doc.current().x+editor.doc.current().w/2,.5)
+        editor.align_object('bottom');self.assertAlmostEqual(editor.doc.current().y+editor.doc.current().h,1)
+    def test_failed_stock_measurement_retains_previous_design_and_size(self):
+        editor,suite,text=self.fixture();editor.add_text();before=editor.doc.state();editor.warn=Mock()
+        with patch('label_suite.label_designer_ui.design.fit_content',side_effect=OSError('private system detail')):editor.stock.set('4 x 6 in')
+        self.assertEqual(editor.doc.state(),before);self.assertEqual(editor.stock.get(),'2 x 1 in');editor.warn.assert_called_once();self.assertNotIn('private',str(editor.warn.call_args))
 
 if __name__=='__main__':unittest.main()

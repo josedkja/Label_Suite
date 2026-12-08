@@ -234,6 +234,16 @@ class Surface:
         brush=self.api.check(self.api.CreateSolidBrush(0))
         try:self.api.FillRect(self.dc,C.byref(RECT(x,y,x+w,y+h)),brush)
         finally:self.api.DeleteObject(brush)
+    def measure_text(self,text,width,pixels=28,bold=False):
+        """Measure using the same font, word wrapping and literal-text flags as printing."""
+        if not text or len(text)>4000 or any(ord(c)<32 and c not in '\n\t' for c in text):raise ValueError('Label text is empty or too long.')
+        font=self.api.check(self.api.CreateFontW(-pixels,0,0,0,700 if bold else 400,0,0,0,1,0,0,3,0,'Arial'))
+        old=self.api.SelectObject(self.dc,font)
+        try:
+            measured=RECT(0,0,width,0)
+            if not self.api.DrawTextW(self.dc,text,-1,C.byref(measured),0x800|0x10|0x400):raise ValueError('The text could not be measured.')
+            return max(1,measured.right),max(1,measured.bottom)
+        finally:self.api.SelectObject(self.dc,old);self.api.DeleteObject(font)
     def text(self,text,x,y,w,h,pixels=28,bold=False,align='center',wrap=False,smooth=True,fit=True,valign='middle'):
         if not text or len(text)>4000 or any(ord(c)<32 and c not in '\n\t' for c in text):raise ValueError('Label text is empty or too long.')
         if align not in ('left','center','right') or valign not in ('top','middle','bottom'):raise ValueError('Invalid text alignment.')

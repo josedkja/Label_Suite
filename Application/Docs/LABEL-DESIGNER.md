@@ -13,6 +13,10 @@ Choose Label Designer in the main navigation. Its formats are 2 x 1 in, 3.4 x 2.
 
 Changing label size preserves relative object positions where possible and refits all objects inside the label. Fonts stay in points; if text exceeds the whole label, its font is reduced down to 6 pt before reporting that a larger label or shorter text is needed. Empty text boxes stay small and selectable but do not print; a completely empty design or text that still cannot fit is blocked. Selection rectangles and handles are preview overlays and are never printed. The design remains after printing.
 
+## Preview controls
+
+Layout / Save / Load is at the top right opposite Label preview. Below the canvas, the arrow pad and alignment grid sit beside Size −/+ with Undo and Clear label underneath. Groups use their measured dimensions, wrap when needed and release unused height when the window widens. Routine preview introduction, size/DPI and review legends are hidden in Label Designer. Invalid content still blocks printing; use the footer's Check required info action for a detailed alert. Other categories retain their relevant preview guidance.
+
 ## Saved layouts
 
 Save layout writes the complete design: label size, all text, embedded monochrome images, formatting, object order and geometry. Load layout lists saved designs and supports importing another Label Suite designer JSON. Existing saved designs refit their objects when loaded. Loading a design can be undone. These files are local user documents and may contain private data that you deliberately saved.

@@ -59,7 +59,8 @@ class Suite:
         self.body.bind('<Configure>',self.update_scroll_region);self.canvas.bind('<Configure>',self.workspace_resize)
         self.left=ttk.Frame(self.body);self.left.grid(row=0,column=0,sticky='new',padx=(0,18))
         self.preview_card=ttk.Frame(self.body,style='Card.TFrame',padding=16);self.preview_card.grid(row=0,column=1,sticky='new')
-        ttk.Label(self.preview_card,text='Label preview',style='CardTitle.TLabel').pack(anchor='w')
+        self.preview_header=ttk.Frame(self.preview_card,style='White.TFrame');self.preview_header.pack(fill='x')
+        ttk.Label(self.preview_header,text='Label preview',style='CardTitle.TLabel').pack(side='left',anchor='w')
         self.preview_intro=ttk.Label(self.preview_card,text='Review the label before printing.',style='CardMuted.TLabel');self.preview_intro.pack(anchor='w',pady=(3,12))
         self.preview_host=tk.Frame(self.preview_card,bg='#edf2f7',height=245,highlightthickness=1,highlightbackground='#d7e0eb',borderwidth=0)
         self.preview_host.pack(fill='x');self.preview_host.pack_propagate(False)
@@ -499,8 +500,19 @@ class Suite:
         self.preview_host.configure(height=360 if name==DESIGNER_CATEGORY else 300 if name=='QR Generator' else 330 if name=='Shipping Label' else 245)
         self.inline_qr.show(name=='QR Generator')
         self.label_designer.show(name==DESIGNER_CATEGORY)
+        self.preview_layout()
         self.update_stock_hint();self.canvas.yview_moveto(0);self.update_preview()
         self.root.after_idle(self.workspace_resize)
+
+    def preview_layout(self):
+        if self.current==DESIGNER_CATEGORY:
+            self.preview_intro.pack_forget();self.stock_hint.pack_forget();self.preview_message.pack_forget();self.preview_host.pack_configure(pady=(12,0))
+        else:
+            self.preview_host.pack_configure(pady=0)
+            if self.current=='QR Generator':self.preview_intro.pack_forget()
+            else:self.preview_intro.pack(anchor='w',pady=(3,12),before=self.preview_host)
+            after=self.inline_qr.tools if self.current=='QR Generator' else self.preview_host
+            self.stock_hint.pack(anchor='w',pady=(10,0),after=after);self.preview_message.pack(anchor='w',fill='x',pady=(10,0),after=self.stock_hint)
 
     def printer_selected(self,event_arg=None):
         category=self.current;selected=self.queue_name.get()
@@ -623,7 +635,7 @@ class Suite:
             self.preview_message.configure(text=str(error) if isinstance(error,ValueError) else 'The label could not be rendered.')
             issues=self.required_issues()
             self.preview_message.configure(text='Please review:\n'+'\n'.join('• '+v for v in issues) if issues else self.preview_message.cget('text'))
-            self.status.configure(text='Missing or invalid information. See the preview checklist or select Check required info.');self.print_button.configure(state='disabled')
+            self.status.configure(text='Missing or invalid information. Select Check required info.' if self.current==DESIGNER_CATEGORY else 'Missing or invalid information. See the preview checklist or select Check required info.');self.print_button.configure(state='disabled')
             if self.current=='Mailing Address' and self.mailing_batch.active() and self.mailing_batch.records and not self.mailing_batch.records[self.mailing_batch.selected].include:
                 issues=self.mailing_batch.issues();available=self.queue_name.get() in self.installed
                 self.preview_message.configure(text='This row is excluded. '+(' '.join(issues) if issues else 'The included labels are ready to print.'))

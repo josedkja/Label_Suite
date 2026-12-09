@@ -14,6 +14,10 @@ from test_inline_qr_ui import Widget
 from test_designer_autosize import MetricsSurface
 
 class Control(Widget):
+    def grid_propagate(self,*args):pass
+    def grid_forget(self):self.grid_options=None
+    def winfo_reqwidth(self):return 100
+    def winfo_reqheight(self):return 100
     def columnconfigure(self,*args,**kw):pass
     def column(self,*args,**kw):pass
     def yview(self,*args):pass
@@ -56,7 +60,7 @@ class Text:
 
 class DesignerUI(unittest.TestCase):
     def fixture(self):
-        interp=tk.Tcl();host=Control();preview=Control();hint=Control(preview);text=Text();suite=SimpleNamespace(settings={},root=Mock(),current='Student Device',busy=False,preview=None,api=Mock(),package=Path('/synthetic/app'),preview_host=host,preview_card=preview,stock_hint=hint,preview_label=Control(),card=lambda parent,title:Control(parent),text_editor=lambda parent,height:text,remember_stock=Mock(),apply_designer_printer=Mock(),update_stock_hint=Mock(),update_preview=Mock(),status=Mock())
+        interp=tk.Tcl();preview=Control();host=Control(preview);hint=Control(preview);text=Text();suite=SimpleNamespace(settings={},root=Mock(),current='Student Device',busy=False,preview=None,api=Mock(),package=Path('/synthetic/app'),preview_host=host,preview_header=Control(preview),preview_card=preview,stock_hint=hint,preview_label=Control(),card=lambda parent,title:Control(parent),text_editor=lambda parent,height:text,remember_stock=Mock(),apply_designer_printer=Mock(),update_stock_hint=Mock(),update_preview=Mock(),status=Mock())
         suite.root.after.return_value='timer';suite.root.winfo_id.return_value=1
         stack=ExitStack();self.addCleanup(stack.close)
         stack.enter_context(patch('label_suite.label_designer_ui.direction_icon',return_value=Mock()))
@@ -136,5 +140,16 @@ class DesignerUI(unittest.TestCase):
         editor.undo();suite.apply_designer_printer.assert_called_once();suite.apply_designer_printer.reset_mock()
         editor.apply_layout(Path('/synthetic/Other.json'),'3.4 x 2.3 in',[d.Item(20,'text',text='Other')]);suite.apply_designer_printer.assert_called_once();suite.apply_designer_printer.reset_mock()
         editor.nudge(1,0);editor.undo();suite.apply_designer_printer.assert_not_called()
+    def test_header_has_save_load_and_size_actions_stay_below_preview(self):
+        editor,suite,text=self.fixture()
+        def descendants(widget):return [widget]+[item for child in widget.children for item in descendants(child)]
+        header=[w.options.get('text') for w in descendants(editor.layout_header) if w.options.get('text')]
+        self.assertEqual(header,['Layout','Save','Load']);self.assertIs(editor.layout_header.parent,suite.preview_header)
+        buttons={w.options.get('text'):w for w in descendants(editor.tools)}
+        self.assertNotIn('Save layout…',buttons);self.assertNotIn('Load layout…',buttons)
+        actions=editor.control_row.groups[2];self.assertIs(buttons['Size'].parent.parent,actions)
+        self.assertIs(buttons['Undo'].parent,actions);self.assertIs(buttons['Clear label'].parent,actions)
+        editor.draw=Mock();editor.show(True);self.assertTrue(editor.layout_header.packed);self.assertTrue(editor.tools.packed)
+        editor.show(False);self.assertFalse(editor.layout_header.packed);self.assertFalse(editor.tools.packed)
 
 if __name__=='__main__':unittest.main()

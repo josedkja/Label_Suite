@@ -124,7 +124,7 @@ class InlineQR:
 
     def show(self,visible):
         if visible:
-            self.suite.preview_label.pack_forget();self.canvas.pack(fill='both',expand=True,padx=8,pady=8);self.tools.pack(fill='x',before=self.suite.stock_hint)
+            self.suite.preview_label.pack_forget();self.canvas.pack(fill='both',expand=True,padx=8,pady=8);self.tools.pack(fill='x',after=self.suite.preview_host)
             self.suite.preview_intro.pack_forget();self.draw()
         else:
             for index in range(len(self.password_entries)):self.mask_password(index)

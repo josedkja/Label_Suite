@@ -39,7 +39,7 @@ on an ephemeral runner; see GITHUB-UPDATES.md.
    that interpreter's base prefix. You may also run:
 
 ```text
-python Tools/build_bundle.py --runtime C:\TrustedPython314 --output C:\Builds\Label-Suite-3.0.39-Full-Windows-x64.zip
+python Tools/build_bundle.py --runtime C:\TrustedPython314 --output C:\Builds\Label-Suite-3.0.40-Full-Windows-x64.zip
 ```
 
 4. The builder copies the interpreter, native DLLs, standard library, Tcl/Tk and

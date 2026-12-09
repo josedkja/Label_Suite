@@ -4,7 +4,7 @@ import tkinter as tk
 from tkinter import ttk,filedialog,messagebox,simpledialog
 from . import label_designer as design,designer_files
 from .security import local
-from .ui_helpers import AutoScrollbar,alignment_icon,center_icon,direction_icon
+from .ui_helpers import AutoScrollbar,PreviewControls,alignment_icon,center_icon,direction_icon
 from .windows import scaled
 
 class LabelDesigner:
@@ -35,28 +35,24 @@ class LabelDesigner:
         self.canvas=tk.Canvas(suite.preview_host,bg='#edf2f7',highlightthickness=0,takefocus=True)
         self.canvas.bind('<Configure>',lambda e:self.draw(self.suite.preview));self.canvas.bind('<Button-1>',self.press);self.canvas.bind('<B1-Motion>',self.motion);self.canvas.bind('<ButtonRelease-1>',self.release);self.canvas.bind('<Motion>',self.hover);self.canvas.bind('<Double-1>',self.edit_selected)
         self.canvas.bind('<KeyPress>',self.keyboard);self.canvas.bind('<Control-v>',lambda e:self.paste() or 'break');self.canvas.bind('<Control-z>',lambda e:self.undo() or 'break')
-        self.tools=ttk.Frame(suite.preview_card,style='White.TFrame');row=ttk.Frame(self.tools,style='White.TFrame');row.pack(fill='x',pady=(8,5));ttk.Label(row,text='Size',style='Card.TLabel').pack(side='left')
-        ttk.Button(row,text='−',width=3,command=lambda:self.resize_factor(.9)).pack(side='left',padx=4);ttk.Button(row,text='+',width=3,command=lambda:self.resize_factor(1.1)).pack(side='left')
-        movement=ttk.Frame(self.tools,style='White.TFrame');movement.pack(fill='x');controls=ttk.Frame(movement,style='White.TFrame');controls.pack(side='left');self.icons=[]
-        arrows=ttk.Frame(controls,style='White.TFrame');arrows.pack(side='left')
+        self.layout_header=ttk.Frame(suite.preview_header,style='White.TFrame');ttk.Label(self.layout_header,text='Layout',style='Card.TLabel').pack(side='left',padx=(0,6))
+        ttk.Button(self.layout_header,text='Save',command=self.save,width=5,padding=(8,5)).pack(side='left',padx=(0,5));ttk.Button(self.layout_header,text='Load',command=self.load,width=5,padding=(8,5)).pack(side='left')
+        self.tools=ttk.Frame(suite.preview_card,style='White.TFrame');self.tools.configure(padding=(0,12,0,0));movement=ttk.Frame(self.tools,style='White.TFrame');movement.pack(fill='x');self.icons=[]
+        arrows=ttk.Frame(movement,style='White.TFrame')
         for text,action,dx,dy,row,col in (('↑','up',0,-1,0,1),('←','left',-1,0,1,0),('→','right',1,0,1,2),('↓','down',0,1,2,1)):
             icon=direction_icon(suite.root,action);self.icons.append(icon)
             ttk.Button(arrows,text=text,image=icon,compound='none',padding=(6,6),command=lambda x=dx,y=dy:self.nudge(x,y)).grid(row=row,column=col,padx=2,pady=2)
         icon=center_icon(suite.root);self.icons.append(icon)
         ttk.Button(arrows,text='●',image=icon,compound='none',padding=(6,6),command=lambda:self.align_object('both')).grid(row=1,column=1,padx=2,pady=2)
-        alignment=ttk.Frame(controls,style='White.TFrame');alignment.pack(side='left',padx=(18,0))
+        alignment=ttk.Frame(movement,style='White.TFrame')
         for index,action in enumerate(('left','center','right','top','middle','bottom')):
             icon=alignment_icon(suite.root,action);self.icons.append(icon);ttk.Button(alignment,text='Align '+action,image=icon,compound='none',padding=(6,6),command=lambda value=action:self.align_object(value)).grid(row=index//3,column=index%3,padx=3,pady=4)
-        files=ttk.Frame(movement,style='White.TFrame');files.pack(side='right',padx=(16,0))
-        for text,command,row,col in (('Load layout…',self.load,0,0),('Save layout…',self.save,0,1),('Undo',self.undo,1,0),('Clear label',self.clear,1,1)):
-            button=ttk.Button(files,text=text,command=command,padding=(10,6));button.grid(row=row,column=col,sticky='ew',padx=3,pady=4)
+        actions=ttk.Frame(movement,style='White.TFrame');row=ttk.Frame(actions,style='White.TFrame');row.grid(row=0,column=0,columnspan=2,sticky='e',pady=(0,8));ttk.Label(row,text='Size',style='Card.TLabel').pack(side='left',padx=(0,6))
+        ttk.Button(row,text='−',width=3,command=lambda:self.resize_factor(.9),padding=(6,6)).pack(side='left',padx=(0,5));ttk.Button(row,text='+',width=3,command=lambda:self.resize_factor(1.1),padding=(6,6)).pack(side='left')
+        for text,command,col in (('Undo',self.undo,0),('Clear label',self.clear,1)):
+            button=ttk.Button(actions,text=text,command=command,width=0,padding=(8,6));button.grid(row=1,column=col,sticky='ew',padx=(0,5) if col==0 else 0)
             if text=='Undo':self.undo_button=button
-        placement=[None]
-        def fit_actions(event):
-            wide=movement.winfo_width()>=controls.winfo_reqwidth()+files.winfo_reqwidth()+20
-            if placement[0]==wide:return
-            placement[0]=wide;files.pack_forget();files.pack(side='right' if wide else 'bottom',anchor='e',before=controls,padx=(16,0) if wide else 0,pady=0 if wide else (6,0))
-        movement.bind('<Configure>',fit_actions);files.bind('<Configure>',fit_actions)
+        self.control_row=PreviewControls(movement,arrows,alignment,actions)
         self.refresh(rebuild=True,properties=True)
 
     def warn(self,title,exc):messagebox.showwarning(title,str(exc) if isinstance(exc,ValueError) else 'The local operation could not be completed.',parent=self.suite.root)
@@ -226,8 +222,8 @@ class LabelDesigner:
         return value
     def show(self,visible):
         self.drag=None
-        if visible:self.suite.preview_label.pack_forget();self.canvas.pack(fill='both',expand=True);self.tools.pack(fill='x',before=self.suite.stock_hint);self.draw(None)
-        else:self.canvas.pack_forget();self.tools.pack_forget()
+        if visible:self.suite.preview_label.pack_forget();self.layout_header.pack(side='right');self.canvas.pack(fill='both',expand=True);self.tools.pack(fill='x',after=self.suite.preview_host);self.draw(None)
+        else:self.layout_header.pack_forget();self.canvas.pack_forget();self.tools.pack_forget()
     def draw(self,image=None):
         if not self.active():return
         self.cache={key:value for key,value in self.cache.items() if key[0]==self.doc.revision}

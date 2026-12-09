@@ -33,6 +33,32 @@ class StackedPages(ttk.Frame):
         self.event_generate('<<NotebookTabChanged>>',when='tail')
 
 
+class PreviewControls:
+    """Measure independent control groups without letting their width enlarge the card."""
+    def __init__(self,parent,arrows,alignment,actions):
+        self.parent=parent;self.groups=(arrows,alignment,actions);self.mode=None;self.height=None
+        parent.grid_propagate(False);parent.columnconfigure(2,weight=1)
+        parent.bind('<Configure>',self.layout)
+        for group in self.groups:group.bind('<Configure>',self.layout)
+        self.layout()
+    def layout(self,event=None):
+        width=max(1,self.parent.winfo_width());sizes=[(max(1,g.winfo_reqwidth()),max(1,g.winfo_reqheight())) for g in self.groups];gap=12
+        if width>=sum(w for w,h in sizes)+2*gap:mode='wide';height=max(h for w,h in sizes)
+        elif width>=sizes[0][0]+sizes[1][0]+gap:mode='wrapped';height=max(sizes[0][1],sizes[1][1])+gap+sizes[2][1]
+        else:mode='stacked';height=sum(h for w,h in sizes)+2*gap
+        if self.height!=height:self.height=height;self.parent.configure(height=height)
+        if self.mode==mode:return
+        self.mode=mode
+        for group in self.groups:group.grid_forget()
+        arrows,alignment,actions=self.groups
+        if mode=='wide':
+            arrows.grid(row=0,column=0);alignment.grid(row=0,column=1,padx=(gap,0));actions.grid(row=0,column=3,sticky='e',padx=(gap,0))
+        elif mode=='wrapped':
+            arrows.grid(row=0,column=0);alignment.grid(row=0,column=1,padx=(gap,0));actions.grid(row=1,column=0,columnspan=4,sticky='e',pady=(gap,0))
+        else:
+            arrows.grid(row=0,column=0,columnspan=4,sticky='w');alignment.grid(row=1,column=0,columnspan=4,sticky='w',pady=(gap,0));actions.grid(row=2,column=0,columnspan=4,sticky='e',pady=(gap,0))
+
+
 def alignment_icon(owner,action):
     if action not in ('left','center','right','top','middle','bottom'):raise ValueError('Unknown alignment action.')
     image=tk.PhotoImage(master=owner,width=28,height=28)

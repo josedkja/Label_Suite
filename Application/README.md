@@ -1,4 +1,4 @@
-# Label Suite — Python 3.0.39
+# Label Suite — Python 3.0.40
 
 Complete Windows x64 package with Python 3.14.10, Tcl/Tk, icons, source and optional Maintainer Publisher.
 
@@ -10,7 +10,9 @@ Do not run from inside the ZIP. GitHub's generated source archive does not inclu
 
 ## This release
 
-**3.0.39:** Restored the Label Designer arrow pad and center button. Movement and alignment controls use equal-size icon buttons; navy blocks and blue guide lines identify each alignment action in both Label Designer and QR Generator. Label Designer now saves a separate printer for each label size in Settings → Categories & printers.
+**3.0.40:** Label Designer puts Layout / Save / Load at the top right of the preview. Size −/+ and Undo / Clear label sit together at the lower right. Measured control groups stay in one row when they fit and wrap compactly in smaller windows, without changing the preview card width. The Designer preview hides routine review and size/DPI legends; validation still blocks incomplete prints and Check required info explains what is missing.
+
+Restored the Label Designer arrow pad and center button. Movement and alignment controls use equal-size icon buttons; navy blocks and blue guide lines identify each alignment action in both Label Designer and QR Generator. Label Designer now saves a separate printer for each label size in Settings → Categories & printers.
 
 Designer selection boxes automatically fit text and image content. Text/font/bold edits refit immediately; size handles and Size −/+ scale the content. Existing saved designs refit on load.
 

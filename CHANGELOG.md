@@ -1,8 +1,14 @@
 # Release history
 
-Repository version **3.0.56** · [Published installers and release notes](https://github.com/josedkja/Label_Suite/releases)
+Repository version **3.0.57** · [Published installers and release notes](https://github.com/josedkja/Label_Suite/releases)
 
 These highlights describe selected changes. A source commit can precede publication of its installer.
+
+## 3.0.56
+
+- Setup shows a larger, undistorted DKJA wordmark near the top and can finish interrupted removal without reinstalling.
+- Printing stops if Windows cannot draw label text. Closing Settings cancels an update before it starts. Support exports retain bounded, redacted diagnostics from older versions.
+- Publisher stops before replacing or deleting repository paths that have changed since the previous source sync.
 
 ## 3.0.55
 

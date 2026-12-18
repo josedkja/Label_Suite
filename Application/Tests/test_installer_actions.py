@@ -91,8 +91,11 @@ class InstallerActions(unittest.TestCase):
         from label_suite import installer_ui
         api=Mock()
         with patch('label_suite.windows.API',return_value=api),patch('label_suite.windows.scaled') as scaled,patch.object(installer_ui.tk,'PhotoImage') as image:
+            from label_suite.windows import Pixels
+            scaled.return_value=Pixels(1,1,bytes([255]*4))
             logo=installer_ui.setup_logo(Mock(),Path(__file__).absolute().parents[1])
             self.assertIs(logo,image.return_value)
+            self.assertEqual(image.call_args.kwargs['format'],'PNG')
             self.assertEqual(api.load_image.call_args.args[0].name,'DKJA-Logo.jpg')
             self.assertEqual(scaled.call_args.args[2:],(204,43))
             api.shutdown.assert_called_once()
@@ -104,3 +107,52 @@ class InstallerActions(unittest.TestCase):
         with patch('label_suite.windows.API',return_value=api):
             self.assertIsNone(installer_ui.setup_logo(Mock(),Path(__file__).absolute().parents[1]))
             api.shutdown.assert_called_once()
+
+    def test_wordmark_uses_transparent_paper_and_retains_blue_ink(self):
+        from label_suite.installer_ui import wordmark_png
+        from label_suite.windows import Pixels
+        import struct,zlib
+        paper=bytes((253,255,255,255))
+        ink=bytes((43,10,10,255))
+        png=wordmark_png(Pixels(2,1,paper+ink))
+        self.assertEqual(png[:8],b'\x89PNG\r\n\x1a\n')
+        self.assertEqual(struct.unpack('>IIBBBBB',png[16:29]),(2,1,8,6,0,0,0))
+        count=struct.unpack('>I',png[33:37])[0]
+        row=zlib.decompress(png[41:41+count])
+        self.assertEqual(row[:5],bytes(5)) # filter and transparent background pixel
+        self.assertGreater(row[7],0) # Blue channel
+        self.assertGreater(row[8],230) # Ink opacity
+
+    def test_update_wordmark_is_centered_above_the_bar(self):
+        from label_suite import installer_ui
+        from types import SimpleNamespace
+        header,subtitle,status,photo=Mock(),Mock(),Mock(),Mock()
+        photo.width.return_value=244
+        package=Path(__file__).absolute().parents[1]
+        with patch.object(installer_ui,'setup_logo',return_value=photo) as logo,patch.object(installer_ui.ttk,'Label') as label:
+            self.assertIs(installer_ui.update_header(header,subtitle,status,package),photo)
+        logo.assert_called_once_with(header,package,(244,51))
+        label.return_value.grid.assert_called_once_with(row=0,column=1,rowspan=3,sticky='e',padx=(14,0))
+        status.grid.assert_called_once_with(row=2,column=0,sticky='ew',pady=(6,0))
+        wrap=header.bind.call_args.args[1]
+        wrap(SimpleNamespace(width=620))
+        subtitle.configure.assert_called_once_with(wraplength=358)
+        status.configure.assert_called_once_with(wraplength=358)
+
+    def test_update_header_still_wraps_status_if_logo_is_unavailable(self):
+        from label_suite import installer_ui
+        from types import SimpleNamespace
+        header,subtitle,status=Mock(),Mock(),Mock()
+        with patch.object(installer_ui,'setup_logo',return_value=None),patch.object(installer_ui.ttk,'Label') as label:
+            self.assertIsNone(installer_ui.update_header(header,subtitle,status,Path.cwd()))
+        label.assert_not_called()
+        header.bind.call_args.args[1](SimpleNamespace(width=620))
+        status.configure.assert_called_once_with(wraplength=616)
+
+    def test_setup_applies_current_label_suite_icon_to_root(self):
+        from label_suite.installer_ui import set_window_icon
+        from unittest.mock import call
+        root=Mock();app=Path(__file__).absolute().parents[1]
+        set_window_icon(root,app)
+        icon=str(app/'Media'/'DKJA-Label-Suite.ico')
+        self.assertEqual(root.iconbitmap.call_args_list,[call(icon),call(default=icon)])

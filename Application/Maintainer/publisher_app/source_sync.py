@@ -73,6 +73,10 @@ Repository version **{number}** · [Published installers and release notes](http
 
 These highlights describe selected changes. A source commit can precede publication of its installer.
 
+## 3.0.57
+
+- The in-app updater centers the DKJA wordmark in the tighter header above the progress bar. The wordmark has no white box, the title bar uses the Label Suite icon, and the live activity log remains visible.
+
 ## 3.0.56
 
 - Setup shows a larger, undistorted DKJA wordmark near the top and can finish interrupted removal without reinstalling.

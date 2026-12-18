@@ -1,6 +1,8 @@
 """Responsive, local-only setup UI. Workers never call Tk APIs."""
 from .ui_helpers import AutoScrollbar
 import queue
+import struct
+import zlib
 import threading
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
@@ -17,7 +19,28 @@ def failure_summary(exc):
         return f'Windows is keeping an application file or folder open (code {code}). Close other Label Suite installer/update windows, then retry Repair/Update from the extracted bundle. Any existing recovery copy is retained.'
     return f'Operation failed ({type(exc).__name__}; Windows code {code}). Review the last activity below or save the log, then retry Repair/Update from the extracted bundle.'
 
-def setup_logo(parent,package):
+def wordmark_png(pixels):
+    """Render ink from the bundled white-paper wordmark onto a transparent Tk image."""
+    data=pixels.bgra;rows=bytearray()
+    stride=pixels.width*4
+    for start in range(0,len(data),stride):
+        rows.append(0)  # unfiltered RGBA row
+        for offset in range(start,start+stride,4):
+            b,g,r,_=data[offset:offset+4]
+            paper=min(r,g,b);alpha=255-paper
+            if alpha<=10:
+                rows.extend((0,0,0,0))  # clean near-white JPEG pixels
+            else:
+                # Remove the white matte before blending over the setup background.
+                rows.extend(((r-paper)*255//alpha,(g-paper)*255//alpha,
+                             (b-paper)*255//alpha,alpha))
+    def chunk(kind,raw):
+        return struct.pack('>I',len(raw))+kind+raw+struct.pack('>I',zlib.crc32(kind+raw))
+    return (b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('>IIBBBBB',pixels.width,pixels.height,8,6,0,0,0))
+            +chunk(b'IDAT',zlib.compress(rows))+chunk(b'IEND',b''))
+
+
+def setup_logo(parent,package,max_size=(204,43)):
     """Display the existing school wordmark without adding a Windows dependency."""
     from .windows import API
     from .windows import scaled
@@ -25,33 +48,67 @@ def setup_logo(parent,package):
     try:
         api=API()
         source=api.load_image(local(package/'Media'/'DKJA-Logo.jpg'))
-        target=scaled(api,source,204,43)
-        return tk.PhotoImage(master=parent,data=target.ppm(),format='PPM')
+        target=scaled(api,source,*max_size)
+        return tk.PhotoImage(master=parent,data=wordmark_png(target),format='PNG')
     except (OSError,ValueError,tk.TclError):
         return None
     finally:
         if api is not None:api.shutdown()
 
 
+def set_window_icon(root,package):
+    """Use the Label Suite ICO for this window and subsequent Windows dialogs."""
+    try:
+        icon=str(local(package/'Media'/'DKJA-Label-Suite.ico'))
+        root.iconbitmap(icon)
+        root.iconbitmap(default=icon)
+    except (OSError,ValueError,tk.TclError):
+        pass
+
+
+def update_header(header,subtitle,status_label,package):
+    """Center the right-hand logo across the full header above the progress bar."""
+    photo=setup_logo(header,package,(244,51))
+    gutter=0
+    if photo is not None:
+        gutter=photo.width()+14
+        ttk.Label(header,image=photo).grid(row=0,column=1,rowspan=3,sticky='e',padx=(14,0))
+    status_label.grid(row=2,column=0,sticky='ew',pady=(6,0))
+    def wrap(event):
+        width=max(100,event.width-gutter-4)
+        subtitle.configure(wraplength=width)
+        status_label.configure(wraplength=width)
+    header.bind('<Configure>',wrap)
+    return photo
+
+
 class ProgressWindow:
-    def __init__(self,title='Label Suite Setup',compact=False):
+    def __init__(self,title='Label Suite Setup',compact=False,updating=False):
         self.root=tk.Tk();self.root.title(title);self.root.geometry(f'{min(940,self.root.winfo_screenwidth()-80)}x{min(625 if compact else 760,self.root.winfo_screenheight()-100)}');self.root.minsize(min(620,self.root.winfo_screenwidth()-80),min(440,self.root.winfo_screenheight()-100))
-        try:self.root.iconbitmap(default=str(local(Path(__file__).absolute().parents[1]/'Media/DKJA-Label-Suite.ico')))
-        except (OSError,ValueError,tk.TclError):pass
+        package=Path(__file__).absolute().parents[1]
+        set_window_icon(self.root,package)
         self.root.configure(background='#f3f6fa');self.messages=queue.Queue();self.busy=False;self.lines=[];self.finished=None;self.last_activity='Ready';self.warning='';self.action_controls=[];self.final_report=''
         style=ttk.Style(self.root);style.theme_use('clam')
         style.configure('TFrame',background='#f3f6fa');style.configure('TLabel',background='#f3f6fa',font=('Segoe UI',10))
         style.configure('TButton',font=('Segoe UI',10),padding=(14,8),background='white',foreground='#173b63',borderwidth=1,relief='solid',bordercolor='#cbd5e1',lightcolor='#cbd5e1',darkcolor='#cbd5e1')
         style.map('TButton',bordercolor=[('disabled','#e2e8f0'),('active','#bac9da')],lightcolor=[('disabled','#e2e8f0'),('active','#bac9da')],darkcolor=[('disabled','#e2e8f0'),('active','#bac9da')],background=[('active','#eaf1fa')])
-        frame=ttk.Frame(self.root,padding=(18,7,18,16) if compact else 22);frame.pack(fill='both',expand=True)
+        frame=ttk.Frame(self.root,padding=(18,7,18,16) if compact or updating else 22);frame.pack(fill='both',expand=True)
         self.header=header=ttk.Frame(frame);header.pack(fill='x')
         header.columnconfigure(0,weight=1)
         ttk.Label(header,text='Label Suite',font=('Segoe UI',22,'bold'),foreground='#173b63').grid(row=0,column=0,sticky='w')
-        ttk.Label(header,text=f'Setup • Version {VERSION} • Current user installation').grid(row=1,column=0,sticky='w',pady=(1,6 if compact else 14))
-        self.options=ttk.Frame(header);self.options.grid(row=3,column=0,sticky='ew')
-        self.status=tk.StringVar(value='Choose an action below.');status_label=ttk.Label(frame,textvariable=self.status,wraplength=700);status_label.pack(fill='x',pady=(8,5) if compact else (16,8))
-        frame.bind('<Configure>',lambda e:status_label.configure(wraplength=max(300,e.width-44)))
-        self.bar=ttk.Progressbar(frame,maximum=100);self.bar.pack(fill='x')
+        subtitle=ttk.Label(header,text=f'Setup • Version {VERSION} • Current user installation')
+        subtitle.grid(row=1,column=0,sticky='w',pady=(1,0 if updating else 6 if compact else 14))
+        self.options=ttk.Frame(header)
+        if not updating:self.options.grid(row=3,column=0,sticky='ew')
+        self.status=tk.StringVar(value='Choose an action below.')
+        if updating:
+            status_label=ttk.Label(header,textvariable=self.status,wraplength=325)
+            self.brand_photo=update_header(header,subtitle,status_label,package)
+        else:
+            status_label=ttk.Label(frame,textvariable=self.status,wraplength=700)
+            status_label.pack(fill='x',pady=(8,5) if compact else (16,8))
+            frame.bind('<Configure>',lambda e:status_label.configure(wraplength=max(300,e.width-44)))
+        self.bar=ttk.Progressbar(frame,maximum=100);self.bar.pack(fill='x',pady=(7,0) if updating else 0)
         self.percent=tk.StringVar(value='0%');ttk.Label(frame,textvariable=self.percent).pack(anchor='e')
         body=ttk.Frame(frame);body.pack(fill='both',expand=True,pady=(10,0))
         # Uniform columns allocate real width rather than letting long result

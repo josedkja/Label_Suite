@@ -35,7 +35,7 @@ def main(root):
     from .setup import prepare_working_directory
     prepare_working_directory(root,destination)
     log=data_path('Diagnostics');state={'success':False,'restarted':False}
-    ui=ProgressWindow(title='Label Suite — Updating')
+    ui=ProgressWindow(title='Label Suite — Updating',updating=True)
     ui.set_result('Updating Label Suite. Progress and the final result appear here. The app reopens when the update finishes.')
     def job(notify,progress):
         if not destination.is_dir() or not installed_components(destination)['suite']:

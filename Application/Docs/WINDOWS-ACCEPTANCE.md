@@ -1,4 +1,4 @@
-# Windows acceptance — 3.0.40
+# Windows acceptance checklist
 
 Use a test Windows x64 PC with the intended Brother/Zebra drivers before broad deployment.
 
@@ -16,3 +16,15 @@ Use a test Windows x64 PC with the intended Brother/Zebra drivers before broad d
 12. Native safety: controlled malformed clipboard masks and XML amplification tests must reject input without unsafe reads or unbounded growth. Test uninstall helper paths containing spaces, &, parentheses, percent and exclamation marks without unintended command execution.
 
 Release acceptance is incomplete until these checks are performed on Windows and physical output is reviewed.
+
+## Integrated tools
+
+- [ ] Use fictional labels and a test printer. Export multiple checked queues. Confirm settings-only export works without a driver prompt.
+- [ ] On a test PC, install one selected queue from a trusted export. Verify the port, driver, label dimensions and orientation. Print a sample and confirm unchecked queues were untouched.
+- [ ] Close Printer Kit, update the suite and reopen both tools. Verify saved layouts, printer selections and existing queues.
+- [ ] Check Publisher availability with and without the optional component. Cancel before the final upload and verify no source or release was published.
+
+
+---
+
+[Application guide](../README.md)

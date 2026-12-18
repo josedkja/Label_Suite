@@ -1,8 +1,12 @@
-# Label Suite 3.0.44 — validation
+# Validation and test coverage
 
-**Current delivery is source-only.** The full installer remains pending the
-verified Python 3.14.11 Windows x64 runtime. Full-bundle checks described below
-were performed for 3.0.40; they have not been performed for a 3.0.44 installer.
+## Windows build record for 3.0.49
+
+The local Windows x64 builder reported Python 3.14.11 and Tcl/Tk 9.0.5. Runtime startup passed. The application suite ran 359 tests with four skips and no failures. All 18 Publisher tests passed. Publisher validated the finished ZIP before the Explorer launch failed. This check made no GitHub request.
+
+Run the tests again for each changed build. Record any skips and complete the [Windows checklist](WINDOWS-ACCEPTANCE.md) before deployment.
+
+## Regression coverage
 
 2 x 1 print regressions reproduce the old printable-area shrink/offset behavior
 and verify requested-size placement at 203, 300, 600 and asymmetric DPI;
@@ -45,7 +49,6 @@ Movement regressions check the restored arrow-pad positions and executable comma
 
 Preview regressions check header Save/Load placement and removal of duplicate lower actions, lower-right Size/Undo/Clear grouping, measured row layouts at screenshot/narrow widths and scaled control sizes, late font measurements, height release after resizing, compact Designer legend visibility, restoration of other categories and safe QR transitions when the size hint is hidden. Check required info remains available when routine legends are hidden. These are headless geometry/widget checks; native Windows DPI/window rendering still needs acceptance.
 
-The complete automated suites pass **361 tests (345 application, 16 Publisher)**. Native Windows clipboard interactions, actual DPI rendering and physical printing remain acceptance requirements.
 
 The student paste tests continue to cover browser file-input placeholders without storing real student data in fixtures.
 
@@ -54,3 +57,8 @@ Installer regressions cover inherited installed working directories, unsafe self
 Existing checks cover scrollbar hide/show for grid/pack layouts, pending-install protection, startup success acknowledgement, completed-versus-newer update filtering, removal of owned inactive caches after success and removal of legacy logs without deleting modern diagnostics. The obsolete update window and legacy-log menu were removed; settings combine category/printer controls.
 
 Native Windows GUI/DPI behavior, Treeview drag/drop, printer drivers, CMD special-character paths, Credential Manager, authenticated GitHub writes, process locking and physical print/scan remain acceptance requirements. No live repository publication was performed while creating this release. See [Windows acceptance](WINDOWS-ACCEPTANCE.md) and [audit remediation](AUDIT-FIXES-3.0.27.md).
+
+
+---
+
+[Application guide](../README.md)

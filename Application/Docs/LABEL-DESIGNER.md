@@ -1,9 +1,3 @@
-# Label Suite 3.0.46
-
-Select a text or image object and choose Rotate left 90° or Rotate right 90°. Object rotation is printed and saved with the layout.
-
-In Label Designer, Rotate preview switches between the normal and quarter-turn views. Layout Save and Load are beside the Size controls. Rotation affects only the editing view.
-
 # Label Designer
 
 Choose Label Designer in the main navigation. Its formats are 2 x 1 in, 3.4 x 2.3 in and 4 x 6 in. Settings remembers the last format. In Settings → Categories & printers → Label Designer, assign a printer for each of the three sizes. Changing size selects its saved installed printer; unset sizes inherit the category default. Choose manually leaves that size unassigned until a first printer selection is saved. Missing saved queues leave printer selection empty. Existing 2×1 Label Editor preferences migrate automatically.
@@ -20,6 +14,10 @@ Choose Label Designer in the main navigation. Its formats are 2 x 1 in, 3.4 x 2.
 Changing label size preserves relative object positions where possible and refits all objects inside the label. Fonts stay in points; if text exceeds the whole label, its font is reduced down to 6 pt before reporting that a larger label or shorter text is needed. Empty text boxes stay small and selectable but do not print; a completely empty design or text that still cannot fit is blocked. Selection rectangles and handles are preview overlays and are never printed. The design remains after printing.
 
 ## Preview controls
+
+Select a text or image object and choose Rotate left 90° or Rotate right 90°. Object rotation is printed and saved with the layout.
+
+In Label Designer, Rotate preview switches between the normal and quarter-turn views. Layout Save and Load are beside the Size controls. Rotation affects only the editing view.
 
 Rotate preview is at the top right. Layout Save and Load share the Size row. Below the canvas, the arrow pad and alignment grid sit beside Size −/+ with Undo and Clear label underneath. Groups use their measured dimensions, wrap when needed and release unused height when the window widens. Routine preview introduction, size/DPI and review legends are hidden in Label Designer. Invalid content still blocks printing; use the footer's Check required info action for a detailed alert. Other categories retain their relevant preview guidance.
 
@@ -51,3 +49,8 @@ Custom paper dimensions and public per-job scaling use [DEVMODEW](https://learn.
 A mismatched printer model/DPI configuration in the Windows queue still needs
 correction in that driver; the app cannot determine the true hardware DPI from
 a driver that reports a different resolution.
+
+
+---
+
+[Application guide](../README.md)

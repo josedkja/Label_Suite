@@ -36,34 +36,91 @@ def source_files(package):
     number=package.number
     files['README.md']=f'''# Label Suite {number}
 
-Windows label printing and offline Website/Wi-Fi/Text QR generation. Includes Student Device, Docu Cam, Visitor, Mailing Address, Shipping Label, QR Generator and a slide-style Label Designer with text/image objects and saved layouts.
+Print labels and create QR codes on Windows x64. Label Suite includes Printer Kit and an optional Publisher for maintainers.
 
-## Install
+**[Download the latest Windows release](https://github.com/josedkja/Label_Suite/releases/latest)** · [Application guide](Application/README.md) · [Release history](CHANGELOG.md) · [Privacy and security](SECURITY.md)
 
-Download **Label-Suite-{number}-Full-Windows-x64.zip** from [Releases](https://github.com/josedkja/Label_Suite/releases/latest), extract the entire ZIP and run Label_Suite_Installer.cmd. Use Install or Repair/Update. The full ZIP includes Python 3.14.11 x64, icons and source; no separate Python installation or administrator elevation is requested. Settings > Printer Kit manages printer exports and installs with elevation when needed. Settings > Updates updates both tools in one release.
+## Install or update
 
-GitHub's Source code ZIP is the source repository, not a complete installer. Runtime files are excluded from repository commits.
+1. Under **Assets**, download the file ending in `-Full-Windows-x64.zip`. GitHub’s **Source code** archives omit the Windows runtime.
+2. Extract the entire ZIP to a local folder. Run `Label_Suite_Installer.cmd` and choose **Install** or **Repair/Update**. Python and Tk are included.
+3. Open **Settings → Categories & printers**, choose the installed printer for each label size and print one sample with fictional data.
 
-## Updates and Publisher
+Already installed? Save your work, close Printer Kit and open **Settings → Updates**. One update covers both tools. It leaves Windows printer queues unchanged.
 
-Opening Settings → Updates checks for the latest stable release. The single Update button downloads/verifies it, restarts the suite and shows installation progress. Managed old versions are removed after the installed app starts and verifies successfully; failed or unfinished updates retain recovery.
+## Find a task
 
-The optional Label Suite Publisher is available from Settings > Publisher on maintainer installations. It updates this repository's project source and documentation through a normal commit on its default branch, then publishes a matching stable installer release. Branch protections are respected. Source and release publication are separate remote transactions: if a later upload fails, the source commit may remain and the release may remain a draft. Review the Publisher activity log before retrying.
+| I want to… | Guide |
+| --- | --- |
+| Print student, visitor, equipment or shipping labels | [Choose a category](Application/README.md#features-implemented) |
+| Create a QR code or save a reusable design | [QR and saved content](Application/README.md#saved-content) · [Label Designer](Application/Docs/LABEL-DESIGNER.md) |
+| Print a mailing list | [CSV and Excel import](Application/Docs/MAILING-IMPORT.md) |
+| Move printers, drivers and label settings to another PC | [Printer Kit](Application/label_suite/printer_kit/Guide.txt) |
+| Fix print size or a missing printer | [Troubleshooting](Application/README.md#troubleshooting) |
+| Recover from an interrupted update | [Updates and recovery](Application/Docs/GITHUB-UPDATES.md) |
 
-## Source and documentation
+## Maintain a release
 
-- [Application guide](Application/README.md)
-- [Security policy](SECURITY.md)
-- [Windows acceptance](Application/Docs/WINDOWS-ACCEPTANCE.md)
-- [Audit fixes](Application/Docs/AUDIT-FIXES-3.0.27.md)
-- [Build instructions](Application/Docs/BUILD-WINDOWS.md)
+1. [Build the Windows ZIP](Application/Docs/BUILD-WINDOWS.md) and review [automated coverage](Application/Docs/VALIDATION.md).
+2. [Test on Windows](Application/Docs/WINDOWS-ACCEPTANCE.md) with the intended printers.
+3. [Set up Publisher](Application/Maintainer/Docs/README.md) and [publish source and release](Application/Docs/PUBLISHER-SOURCE-UPDATES.md).
 
-GitHub workflow files and unrelated repository files are preserved. Previously Publisher-managed source files that no longer ship are removed; unknown older files are retained. Version and managed source hashes are recorded in label-suite-source.json.
-
-Native Windows installation, credentials, updates and physical printer acceptance remain required before wider deployment. Automated tests are not a security certification.
+Keep printer exports, saved layouts, credentials and real user or device data out of GitHub. Report sensitive issues privately.
 '''.encode()
-    files['CHANGELOG.md']=f'# Label Suite {number}\n\nCurrent version: **{number}**. See [application release notes](Application/README.md) and [validation](Application/Docs/VALIDATION.md).\n'.encode()
-    files['SECURITY.md']=b'''# Security\n\nDo not post tokens, passwords, student names, addresses or screenshots containing private data in public issues. Report security findings privately to the repository owner. No dedicated external security contact is configured by this package.\n\nPer-user setup does not request elevation. File operations reject network/linked paths; installed network printers are allowed. GitHub access is limited to explicit updater/Publisher actions. QR contents are not fetched. Docu Cam serials, copy counts and timestamps remain local. Printer Kit activity is not logged to disk. Printer exports contain private configuration and must stay outside source and releases.\n\nUse expiring fine-grained tokens limited to this repository with Contents read/write. Protect the maintainer account with MFA and follow repository branch protections. The Publisher does not change GitHub Actions workflows or bypass protection. Checksums provide integrity, not independent publisher signing. Complete Windows validation and dependency/security review before deployment.\n\nSee [audit remediation](Application/Docs/AUDIT-FIXES-3.0.27.md).\n'''
+    files['CHANGELOG.md']=f'''# Release history
+
+Repository version **{number}** · [Published installers and release notes](https://github.com/josedkja/Label_Suite/releases)
+
+These highlights describe selected changes. A source commit can precede publication of its installer.
+
+## 3.0.50
+
+- Printer Kit now uses the Label Suite theme. The start screen adapts to narrow windows, and the printer list, details and actions adapt as you resize.
+- Reorganized guides for users and maintainers, including the documentation generated by Publisher.
+
+## 3.0.49
+
+- Open **Settings → Publisher** when both components are installed. Publishing still requires a password and explicit confirmation.
+
+## 3.0.48
+
+- Export and install selected printers from **Settings → Printer Kit**. Label Suite updates include Printer Kit.
+
+## Earlier highlights
+
+| Version | Change |
+| --- | --- |
+| 3.0.44 | Improved 2 × 1 inch print scaling and hardware margin handling. |
+| 3.0.43 | Added separate horizontal and vertical alignment buttons for text boxes. |
+| 3.0.42 | Added multiline Unicode text to QR Generator. |
+| 3.0.41 | [Audit fixes and remaining checks](Application/Docs/AUDIT-FIXES-3.0.41.md) |
+| 3.0.40 | Improved preview controls and small-window layouts. |
+| 3.0.27 | [Earlier audit fixes](Application/Docs/AUDIT-FIXES-3.0.27.md) |
+'''.encode()
+    files['SECURITY.md']=f'''# Privacy and security
+
+## Report a concern
+
+Contact the repository owner privately. Include the suite version, the action that failed and steps using fictional data. Leave credentials, student records, computer names, network addresses, printer exports and unredacted screenshots out of issues and attachments.
+
+## What stays on the PC
+
+| Feature | Handling |
+| --- | --- |
+| Mailing import | Records and edits stay in memory. Clear the batch when finished. Original files remain on disk. |
+| QR Generator | Templates retain layout settings. Anyone with the printed or exported code can read the encoded content, including Wi-Fi credentials. |
+| Label Designer | Saved designs contain text and embedded images. Use generic templates and keep private designs out of releases. |
+| Docu Cam | Serial numbers, timestamps and copy counts are stored locally. |
+| Printer Kit | Explicit exports can contain IP addresses, driver settings and driver files. Transfer privately and install only trusted exports. |
+
+Windows and printer drivers can retain spool jobs independently. Review diagnostic exports before sharing them. Per-user setup does not request elevation. Driver export and printer installation can prompt for administrator approval.
+
+## Release controls
+
+Use an expiring token scoped to this repository with Contents read/write. Protect the maintainer account with MFA. [Publisher](Application/Maintainer/Docs/README.md) respects branch protection and leaves workflows alone. Review the source inventory before confirming. Checksums verify integrity but cannot independently establish who published a release.
+
+[Windows acceptance](Application/Docs/WINDOWS-ACCEPTANCE.md) · [Audit record for 3.0.41](Application/Docs/AUDIT-FIXES-3.0.41.md) · [Audit record for 3.0.27](Application/Docs/AUDIT-FIXES-3.0.27.md)
+'''.encode()
     files[MARKER]=(json.dumps({'format':1,'version':number,'files':{n:hashlib.sha256(raw).hexdigest() for n,raw in sorted(files.items())}},indent=2)+'\n').encode()
     return files
 

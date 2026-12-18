@@ -1,5 +1,7 @@
 # Audit fixes — Label Suite 3.0.27
 
+> Historical audit record. For current release checks, see [Validation](VALIDATION.md).
+
 Date: December 7, 2026. Addresses the nine findings in the 3.0.26 audit. This is a remediation record, not a replacement for native Windows acceptance or an independent security certification.
 
 | Finding | Implementation | Regression evidence |
@@ -30,3 +32,8 @@ Automated regressions run on Linux, including headless control simulations and n
 Immediate rehashing narrows the update handoff gap; it does not eliminate all concurrent same-user file races and is not independent release signing. GitHub account protection, limited/expiring tokens, independent signing with a trusted key/certificate and current dependency advisory checks remain deployment responsibilities. This release does not invent a signing certificate or claim third-party components were exhaustively audited.
 
 Current saved QR layout locations and retention behavior changed in 3.0.33; see the [application guide](../README.md) and [update data policy](GITHUB-UPDATES.md). The counts above describe the original 3.0.27 remediation, not the current release.
+
+
+---
+
+[Application guide](../README.md)

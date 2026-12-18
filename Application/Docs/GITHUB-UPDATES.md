@@ -35,3 +35,8 @@ Starting with 3.0.48 the reviewed source inventory includes Printer Kit.
 The installed suite and Printer Kit share one version, package and update.
 Keep the helper closed for replacement. No driver exports or local queues
 are part of the release. Existing standalone copies are independent.
+
+
+---
+
+[Application guide](../README.md)

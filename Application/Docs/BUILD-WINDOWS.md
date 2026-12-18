@@ -1,9 +1,15 @@
-# Build the self-contained Windows bundle
+# Build the Windows x64 release
 
-3.0.44 is a source candidate until the official Python 3.14.11
-Windows x64 runtime has been included and the full package verified. The
-historical RUNTIME-PROVENANCE.json remains unchanged as evidence of the old
-runtime. The release validator rejects that old inventory for a new release.
+For an existing release, download the full Windows ZIP from [Releases](https://github.com/josedkja/Label_Suite/releases/latest). To create a new release, start with clean source and verify the runtime below.
+
+## Local release builder
+
+If you have a version-matched Windows builder, extract it to a fresh local folder and run `BUILD-RELEASE.bat`. The builder uses its embedded source archive. Editing a separate checkout has no effect on that build.
+
+1. Wait for the runtime startup, tests, packaging and Publisher validation to finish.
+2. Find the validated `Label-Suite-X.Y.Z-Full-Windows-x64.zip` at the printed output path. Keep the builder and printer exports private.
+3. If the ZIP passed validation but Explorer failed to open, run `OPEN-PUBLISHER.bat` inside the newly created `Tools/Publisher-…` folder.
+4. Complete [Windows acceptance](WINDOWS-ACCEPTANCE.md) and [review the upload](PUBLISHER-SOURCE-UPDATES.md).
 
 ## Trusted runtime input
 
@@ -25,7 +31,7 @@ It downloads only the pinned official installer, verifies its digest, installs
 into a fresh temporary per-user directory without pip, tests, shortcuts or
 PATH changes, materializes Tcl/Tk library files, checks Tk startup, records an
 accurate runtime inventory, runs both test suites, and builds the full ZIP.
-No build or publication has been performed remotely in this remediation.
+
 
 For a local build, use a clean Windows build folder and the same verified
 official installer and options shown in Tools/github_build.py. Confirm
@@ -42,11 +48,7 @@ Publisher must be updated to the reviewed policy/runtime before publishing
 a release that changes that inventory. Desktop and CI publishing use the
 same full-package checks. Checksums do not provide independent signing.
 
-## End users
 
-Use the eventual Full-Windows-x64.zip, extract all files and run
-Label_Suite_Installer.cmd. Source-only archives do not include a runtime
-and cannot install the suite. End-user setup requests no elevation.
+---
 
-Complete Windows UI, install/repair/update/remove, Credential Manager,
-rollback and physical-printer acceptance before wider deployment.
+[Application guide](../README.md)

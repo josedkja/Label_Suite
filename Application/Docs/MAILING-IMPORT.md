@@ -19,6 +19,12 @@ Compound surnames cannot be inferred reliably from arbitrary full names: review
 and edit Family last name before printing. Parent names, emails, phones and other
 unmapped columns are not copied into generated label records.
 
+## Column matching and exclusions
+
+The optional Match columns button edits the field mapping of the table already in memory. It becomes available after import and reuses the current mapping; no file selection is required. Applying a new mapping replaces the derived labels only after confirmation. Cancel leaves the batch and edits intact. Clear batch releases both derived labels and cached source data. Excluded rows are red and show Excluded; they stay out of the print job and do not block valid included rows.
+
+The category default label size in Settings applies to single-label and imported-batch previews, preflight and the full print job. The original mailing template is centered and fitted without cropping on alternate stocks; review the preview and physical legibility when using smaller labels.
+
 ## Review and print
 
 Each row is shown in a table with source row, include state, family surname and
@@ -50,12 +56,11 @@ address, phone, email and source file paths are not sent to diagnostics or print
 inventory. Printed label data is necessarily sent to the selected installed queue;
 Windows spool/driver retention is outside the application's diagnostic policy.
 
-The uploaded sample is not included in the installer or test suite. Tests use
+Tests use
 synthetic family names and addresses. Native Windows UI/font fitting and actual
 printer output still require a test on the intended roll/driver configuration.
 
-## Column matching and exclusions
 
-The optional Match columns button edits the field mapping of the table already in memory. It becomes available after import and reuses the current mapping; no file selection is required. Applying a new mapping replaces the derived labels only after confirmation. Cancel leaves the batch and edits intact. Clear batch releases both derived labels and cached source data. Excluded rows are red and show Excluded; they stay out of the print job and do not block valid included rows.
+---
 
-The category default label size in Settings applies to single-label and imported-batch previews, preflight and the full print job. The original mailing template is centered and fitted without cropping on alternate stocks; review the preview and physical legibility when using smaller labels.
+[Application guide](../README.md)

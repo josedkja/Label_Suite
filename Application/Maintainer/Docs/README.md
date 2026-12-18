@@ -1,4 +1,4 @@
-# Label Suite Maintainer Publisher — 3.0.17
+# Publisher setup and credentials
 
 This optional Windows x64 component publishes full installer ZIPs to
 josedkja/Label_Suite. Select it only on the maintainer's PC. It shares Label Suite's private Python/Tcl/Tk runtime; no administrator elevation is requested.
@@ -20,26 +20,9 @@ stored or sent to GitHub. Another Windows account cannot simply use that record.
 This does not defend against malware controlling your session or inspecting
 process memory during an unlocked publish. Close the tool after use.
 
-## Publish a normal release
+## Publish a release
 
-1. Select the complete Label-Suite-X.Y.Z-Full-Windows-x64.zip. The full archive,
-   manifest, version, runtime files and digests are checked before publishing.
-2. Enter your publishing password and select Unlock & publish to GitHub.
-3. Review the confirmation. The tool checks the configured repository is public
-   and active, creates a draft, uploads the complete installer, verifies GitHub's
-   reported SHA-256 and size, then publishes the stable release.
-4. Other PCs use Settings → Updates to check for the newer release.
-
-Existing releases or drafts are never overwritten. Increment the software version
-for new bytes. If a connection fails after the draft is created, inspect that
-GitHub draft before retrying. You may delete an incomplete draft yourself after
-review; the tool will not delete/rewrite remote content automatically.
-
-The tool uploads a release asset; it does not replace repository source commits.
-Keep the matching GitHub source up to date separately, or use the existing GitHub
-Actions source build/publish workflow. The full Windows asset includes readable
-Application source; GitHub's automatically generated source ZIP follows the tag's
-repository commit and is not the Windows installer.
+Open **Settings → Publisher** or use the Publisher shortcut. Follow the [release checklist](../../Docs/PUBLISHER-SOURCE-UPDATES.md) to review the full ZIP, commit managed source and publish the installer. If an upload fails, inspect both the source commit and the draft before retrying.
 
 ## Credentials and recovery
 
@@ -58,3 +41,8 @@ in the UI and omit passwords, tokens and local account paths.
 Native Credential Manager/DPAPI, Windows GUI and live GitHub publication have not
 been executed in the preparation environment. Tests use mocked native/network
 boundaries. No credential was supplied and no repository/release was changed.
+
+
+---
+
+[Application guide](../../README.md)

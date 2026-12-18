@@ -9,7 +9,7 @@ sys.path.insert(0,str(Path(__file__).absolute().parents[1]))
 from label_suite.app import Suite
 from label_suite.category_ui import CategoryList
 from label_suite.label_stock import printer_for,LABEL_STOCKS
-from label_suite.security import load_settings,save_settings
+from label_suite.security import restore_defaults,load_settings,save_settings
 from test_designer_ui import Control
 
 class SettingsControl(Control):
@@ -35,7 +35,7 @@ class DesignerPrinters(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             designer=Mock();designer.stock.get.return_value='2 x 1 in'
             ui=SimpleNamespace(current='Label Designer',busy=False,installed=['Small queue','Big queue','Other'],queue_name=Mock(),label_designer=designer,settings={'printers':{'Label Designer':'Legacy'},'designer_printers':{'4 x 6 in':'Big queue'}},settings_file=Path(folder)/'settings.json',logs=Path(folder)/'logs',update_preview=Mock(),status=Mock(),root=Mock())
-            ui.queue_name.get.return_value='Small queue';Suite.printer_selected(ui);self.assertEqual(load_settings(ui.settings_file)['designer_printers'],{'2 x 1 in':'Small queue','4 x 6 in':'Big queue'});self.assertEqual(ui.settings['printers']['Label Designer'],'Legacy')
+            ui.queue_name.get.return_value='Small queue';Suite.printer_selected(ui);self.assertEqual(restore_defaults(load_settings(ui.settings_file),ui.installed)['designer_printers'],{'2 x 1 in':'Small queue','4 x 6 in':'Big queue'});self.assertEqual(ui.settings['printers']['Label Designer'],'Legacy')
             ui.queue_name.get.return_value='Other';Suite.printer_selected(ui);self.assertEqual(ui.settings['designer_printers']['2 x 1 in'],'Small queue')
     def test_failed_route_save_does_not_claim_saved_default(self):
         designer=Mock();designer.stock.get.return_value='2 x 1 in';ui=SimpleNamespace(current='Label Designer',busy=False,installed=['Queue'],queue_name=Mock(),label_designer=designer,settings={'printers':{},'designer_printers':{}},settings_file=Path('/synthetic/settings.json'),logs=Path('/synthetic/logs'),update_preview=Mock(),root=Mock())

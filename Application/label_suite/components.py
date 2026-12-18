@@ -22,6 +22,10 @@ def installed_components(root):
 
 def publisher_available(root):return local(Path(root)/'Maintainer/publisher_app/ui.py').is_file() and local(Path(root)/'publisher.pyw').is_file()
 
+def publisher_in_settings(root):
+    selected=installed_components(root)
+    return selected['suite'] and selected['publisher'] and publisher_available(root)
+
 def stage_components(root,selection):
     root=tree(root);selection=checked_selection(selection)
     if selection['publisher'] and not publisher_available(root):raise ValueError('This package has no Publisher component. Use the complete installer.')

@@ -10,6 +10,8 @@ from . import VERSION
 from .security import local, known, atomic_bytes
 
 def failure_summary(exc):
+    from .deployment import RollbackUncertain
+    if isinstance(exc,RollbackUncertain):return 'Recovery could not finish restoring all files or installation registration. Keep your offline installer and recovery copy, close Label Suite windows, then retry Repair/Update. Recovery files have been retained.'
     code=int(getattr(exc,'winerror',0) or getattr(exc,'errno',0) or 0)
     if code in (32,33):
         return f'Windows is keeping an application file or folder open (code {code}). Close other Label Suite installer/update windows, then retry Repair/Update from the extracted bundle. Any existing recovery copy is retained.'
@@ -94,7 +96,7 @@ class ProgressWindow:
                 if self.finished:self.finished()
             else:
                 self.last_activity=value
-                if 'recovery folder could not be removed' in value or 'could not be verified for recovery' in value:self.warning=value
+                if value.startswith('Needs attention:') or 'recovery folder could not be removed' in value or 'could not be verified for recovery' in value:self.warning=value
             line=f'[{datetime.now():%H:%M:%S}] {value}';self.lines.append(line)
             self.log.configure(state='normal');self.log.insert('end',line+'\n');self.log.see('end');self.log.configure(state='disabled')
             self.status.set(title if kind in ('done','failed','attention') else value)
@@ -108,7 +110,7 @@ class ProgressWindow:
 
 def outcome_state(kind,text):
     if kind=='failed':return ('Failed','#fde3e3','#a32121')
-    if kind=='attention' or 'recovery folder could not be removed' in text or 'helper started' in text.lower() or 'could not be verified for recovery' in text:return ('Needs attention','#fff0bd','#805600')
+    if kind=='attention' or 'Needs attention:' in text or 'recovery folder could not be removed' in text or 'helper started' in text.lower() or 'could not be verified for recovery' in text:return ('Needs attention','#fff0bd','#805600')
     return ('Successful','#dff3e5','#176b35')
 
 def can_run_suite(destination):

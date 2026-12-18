@@ -12,7 +12,7 @@ import tkinter as tk
 from tkinter import ttk, messagebox, simpledialog, filedialog
 from . import VERSION, CATEGORIES
 from .model import Student, InputError, identity, parse_student, address, visible_categories
-from .security import local, data_path, load_settings, save_settings, event, export_diagnostics, inventory_append, atomic_bytes
+from .security import local, data_path, load_settings, save_settings, event, export_diagnostics, inventory_append, atomic_bytes, private_defaults, restore_defaults
 from .windows import API, Mutex, Printer, scaled
 from . import render, qr
 from .label_stock import stock_name,PAPER_SIZES,printer_for
@@ -24,14 +24,17 @@ BG='#f2f5f9';NAVY='#173d6f'
 
 class Suite:
     def __init__(self,root,package,api):
-        self.root=root;self.package=local(package);self.api=api;self.printer=Printer(api)
+        self.root=root;self.package=local(package);self.layout_root=data_path("UserFiles");self.api=api;self.printer=Printer(api)
         self.busy=False;self.pending_close=False;self.sync=False;self.problem='';self.identity_problem='';self.shipping=None;self.preview=None;self.photo=None
+        self.publisher_panel=None
         self.current=CATEGORIES[0];self.category_copies={c:(2 if c=='Student Device' else 1) for c in CATEGORIES};self.today=date.today();self.results=queue.Queue();self.settings_file=data_path('PrinterDefaults.json');self.logs=data_path('Diagnostics')
-        try:self.settings=load_settings(self.settings_file)
+        self.settings_notices=[]
+        try:self.settings=load_settings(self.settings_file,recover=True,notice=self.settings_notices.append)
         except (ValueError,TypeError,OSError) as exc:
             self.settings={'order':list(CATEGORIES),'printers':{c:'' for c in CATEGORIES}}
             event(self.logs,'settings_failed',error=exc)
         self.installed=api.printers()
+        self.settings=restore_defaults(self.settings,self.installed)
         self.logo=api.load_image(package/'Media'/'DKJA-Logo.jpg')
         self.close_event=api.check(api.CreateEventW(None,False,False,CLOSE_EVENT))
         root.title('Label Suite');root.configure(bg=BG);root.geometry('1280x900');root.minsize(650,480)
@@ -94,6 +97,7 @@ class Suite:
         root.report_callback_exception=self.callback_error
         root.after(200,self.poll)
         event(self.logs,'startup')
+        for notice in self.settings_notices:root.after(0,lambda text=notice:messagebox.showwarning('Settings recovery',text,parent=root))
         root.after(1000,self.confirm_startup)
         root.after(5000,self.clean_caches)
 
@@ -322,7 +326,7 @@ class Suite:
         actions=ttk.Frame(card,style='White.TFrame');actions.pack(fill='x')
         ttk.Button(actions,text='Clear fields',command=lambda:(self.serial.set(''),self.location.set(''))).pack(side='left')
         ttk.Button(actions,text='Open inventory log',command=self.show_inventory).pack(side='right')
-        ttk.Label(card,text='Your input stays after printing. Submitted jobs are recorded in the local inventory log.',style='CardMuted.TLabel',wraplength=440).pack(anchor='w',pady=(12,0))
+        ttk.Label(card,text='Your input stays after printing. Only serial, copy count and time are recorded in local inventory.',style='CardMuted.TLabel',wraplength=440).pack(anchor='w',pady=(12,0))
 
     def visitor_editor(self):
         f=self.new_view('Visitor');card=self.card(f,'Visitor names');self.visitor_rows=[];self.visitor_selected=0
@@ -416,7 +420,7 @@ class Suite:
         if value not in LABEL_STOCKS.get(category,()):return
         if self.settings.get('stocks',{}).get(category)==value:return
         next_settings={**self.settings,'stocks':{**self.settings.get('stocks',{}),category:value}}
-        try:save_settings(self.settings_file,next_settings)
+        try:save_settings(self.settings_file,private_defaults(next_settings))
         except (OSError,ValueError) as exc:
             event(self.logs,'settings_failed',error=exc)
             messagebox.showwarning('Label size','Selected for this session, but the label size could not be saved.',parent=self.root);return
@@ -527,7 +531,7 @@ class Suite:
         else:
             if self.settings['printers'].get(category):return
             next_settings={**self.settings,'printers':{**self.settings['printers'],category:selected}};caption=category
-        try:save_settings(self.settings_file,next_settings)
+        try:save_settings(self.settings_file,private_defaults(next_settings))
         except (OSError,ValueError) as exc:
             event(self.logs,'settings_failed',error=exc)
             messagebox.showwarning('Printer default','Printer selected for this session, but its default could not be saved. Try Settings > Save settings.',parent=self.root)
@@ -709,7 +713,7 @@ class Suite:
             if category=='Docu Cam':
                 path=data_path('PrintLogs/DocuCam.jsonl');path.parent.mkdir(parents=True,exist_ok=True)
                 with local(path).open('a',encoding='utf-8'):pass
-                inventory=(path,self.serial.get().strip(),self.location.get().strip(),count,name)
+                inventory=(path,self.serial.get().strip(),'',count,'')
             self.busy=True;self.mailing_batch.set_busy(True);self.print_button.configure(state='disabled');self.status.configure(text='Submitting to Windows. Do not retry until the queue/output is checked.')
             def work():
                 try:
@@ -750,17 +754,24 @@ class Suite:
             else:self.status.configure(text='Submission failed or is uncertain. Check the queue/output before retrying. '+str(value or ''));messagebox.showerror('Print labels',self.status.cget('text'),parent=self.root)
         except queue.Empty:pass
         self.mailing_batch.set_busy(self.busy)
-        if self.pending_close and not self.busy:self.close();return
+        if self.pending_close and not self.busy and not self.publisher_busy():self.close();return
         self.root.after(200,self.poll)
 
+    def publisher_busy(self):
+        panel=getattr(self,'publisher_panel',None)
+        return panel is not None and panel.busy is True
+
     def close(self):
+        if self.publisher_busy():
+            messagebox.showinfo('Publisher','Wait for Publisher to finish before closing Label Suite.',parent=self.root)
+            return
         if self.busy:self.pending_close=True;self.status.configure(text='Waiting for the current print submission before closing.');return
         if hasattr(self,'update_cancel'):self.update_cancel.set()
         self.api.CloseHandle(self.close_event);self.close_event=None;self.root.destroy()
 
     def show_inventory(self):
         dialog=tk.Toplevel(self.root);dialog.title('Docu Cam inventory — local data');dialog.geometry('900x500')
-        columns=('time','serial','location','copies','printer');view=ttk.Treeview(dialog,columns=columns,show='headings')
+        columns=('time','serial','copies');view=ttk.Treeview(dialog,columns=columns,show='headings')
         for c in columns:view.heading(c,text=c.title());view.column(c,width=150)
         view.pack(fill='both',expand=True)
         path=data_path('PrintLogs/DocuCam.jsonl')
@@ -815,15 +826,19 @@ class Suite:
         d=tk.Toplevel(self.root);d.title('Label Suite Settings');d.geometry('980x700');d.minsize(680,500);d.transient(self.root);d.grab_set()
         sections=ttk.Frame(d);sections.pack(fill='x',padx=12,pady=(12,0));section_buttons=[];update_panel=None;update_tab=None
         notebook=ttk.Notebook(d,style='Pages.TNotebook');notebook.pack(fill='both',expand=True,padx=12,pady=(8,0))
+        publisher_tab=None
         def refresh_sections(event=None):
+            if self.publisher_panel is not None and notebook.select()!=str(publisher_tab):
+                self.publisher_panel.password.set('')
             for tab,button in section_buttons:button.state(['selected' if notebook.select()==str(tab) else '!selected'])
             if update_panel is not None:
                 if notebook.select()==str(update_tab):update_panel.on_open()
                 else:update_panel.visible=False
         def section_resize(event=None):
-            columns=3 if sections.winfo_width()>=850 else 1
+            columns=len(section_buttons) if sections.winfo_width()>=900 else 2
+            if len(section_buttons)==5 and columns==2:columns=3
             for i,(_,button) in enumerate(section_buttons):button.grid(row=i//columns,column=i%columns,sticky='ew',padx=3,pady=3)
-            for i in range(3):sections.columnconfigure(i,weight=1 if i<columns else 0)
+            for i in range(5):sections.columnconfigure(i,weight=1 if i<columns else 0,minsize=0)
         notebook.bind('<<NotebookTabChanged>>',refresh_sections);sections.bind('<Configure>',section_resize)
         def select_section(tab):
             if update_panel is not None and tab==update_tab and notebook.select()==str(tab):update_panel.on_open(force=True)
@@ -842,17 +857,37 @@ class Suite:
                 canvas.yview_scroll(-1 if e.delta>0 else 1,'units');return 'break'
             canvas.bind('<MouseWheel>',wheel);body.bind('<MouseWheel>',wheel)
             return body
-        categories=page('Categories & printers');update_page=page('Updates');update_tab=section_buttons[-1][0];support=page('Help & diagnostics')
+        categories=page('Categories & printers');kit_page=page('Printer Kit');update_page=page('Updates');update_tab=section_buttons[-1][0]
+        from .components import publisher_in_settings
+        if publisher_in_settings(self.package):
+            publisher_page=page('Publisher')
+            publisher_tab=section_buttons[-1][0]
+            try:
+                from .security import tree
+                tree(self.package/'Maintainer'/'publisher_app')
+                from Maintainer.publisher_app.ui import Publisher
+                self.publisher_panel=Publisher(d,parent=publisher_page,suite=self)
+            except (ImportError,OSError,ValueError):
+                ttk.Label(publisher_page,text='Publisher could not load. Repair the Maintainer Publisher component.',wraplength=480).pack(anchor='w')
+        support=page('Help & diagnostics')
+        def allow_close():
+            if not self.publisher_busy():return True
+            messagebox.showinfo('Publisher','Wait for Publisher to finish before leaving Settings.',parent=d)
+            return False
+        def cancel_settings():
+            if allow_close():d.destroy()
+        d.protocol('WM_DELETE_WINDOW',cancel_settings)
         left=ttk.LabelFrame(categories,text='Categories & printers',padding=10);left.pack(fill='both',expand=True)
         from .category_ui import CategoryList
         category_list=CategoryList(left,self.settings,d,printers=self.installed)
         def save():
+            if not allow_close():return
             categories=category_list.snapshot()
             if not any(categories['enabled'].values()):
                 messagebox.showwarning('Enabled categories','Keep at least one category enabled. Settings were not changed.',parent=d);return
             next_settings={**self.settings,'order':categories['order'],'printers':categories['printers'],'stocks':categories['stocks'],'designer_printers':categories['designer_printers']}
             next_settings['enabled']=categories['enabled']
-            try:save_settings(self.settings_file,next_settings)
+            try:save_settings(self.settings_file,private_defaults(next_settings))
             except (OSError,ValueError) as e:event(self.logs,'settings_failed',error=e);messagebox.showerror('Settings','Settings were not changed. Check local write access.',parent=d);return
             self.settings=next_settings;event(self.logs,'settings_saved')
             self.paper.set(categories['stocks']['Shipping Label'])
@@ -861,11 +896,13 @@ class Suite:
                 self.qr_paper.set(categories['stocks']['QR Generator']);self.inline_qr.reset()
             self.rebuild_navigation();d.destroy();self.select(self.current)
         actions=ttk.Frame(d,padding=(12,10));actions.pack(side='bottom',fill='x')
-        ttk.Button(actions,text='Save settings',style='Primary.TButton',command=save).pack(side='left');ttk.Button(actions,text='Cancel',command=d.destroy).pack(side='right')
+        ttk.Button(actions,text='Save settings',style='Primary.TButton',command=save).pack(side='left');ttk.Button(actions,text='Cancel',command=cancel_settings).pack(side='right')
         def reload_printers():
             try:
                 self.installed=self.api.printers();self.queue_box.configure(values=self.installed);category_list.refresh_printers(self.installed)
             except OSError:messagebox.showwarning('Printers','Installed printer queues could not be refreshed.',parent=d)
+        from .printer_settings import printer_panel
+        printer_panel(kit_page,d,self.package,reload_printers,self)
         from .update_ui import UpdatePanel
         update_panel=UpdatePanel(self,update_page)
         ttk.Button(support,text='View print debug log',command=lambda:self.show_print_debug(d)).pack(fill='x',pady=4)
@@ -878,6 +915,7 @@ class Suite:
                 except (OSError,ValueError):messagebox.showerror('Diagnostics','Use a writable local file path.',parent=d)
         ttk.Button(support,text='Export redacted diagnostics…',command=export).pack(fill='x',pady=4)
         def remove():
+            if not allow_close():return
             runtime=local(Path(sys.executable).with_name('pythonw.exe'));script=local(self.package/'uninstall.pyw')
             if not runtime.is_file():messagebox.showerror('Uninstall','Use the installed application to uninstall.',parent=d);return
             subprocess.Popen([str(runtime),'-I','-B',str(script)],cwd=str(self.package),creationflags=subprocess.CREATE_NO_WINDOW,close_fds=True);d.destroy()

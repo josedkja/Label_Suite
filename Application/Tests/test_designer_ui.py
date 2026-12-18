@@ -14,6 +14,12 @@ from test_inline_qr_ui import Widget
 from test_designer_autosize import MetricsSurface
 
 class Control(Widget):
+    def state(self,changes=None):
+        if not hasattr(self,'_ttk_states'):self._ttk_states=set()
+        for change in changes or ():
+            if change.startswith('!'):self._ttk_states.discard(change[1:])
+            else:self._ttk_states.add(change)
+        return tuple(sorted(self._ttk_states))
     def grid_propagate(self,*args):pass
     def grid_forget(self):self.grid_options=None
     def winfo_reqwidth(self):return 100
@@ -101,10 +107,10 @@ class DesignerUI(unittest.TestCase):
     def test_save_and_load_buttons_use_the_named_layout_library(self):
         editor,suite,text=self.fixture();editor.add_text()
         with tempfile.TemporaryDirectory() as folder:
-            suite.package=Path(folder)
+            suite.layout_root=Path(folder)
             with patch('label_suite.label_designer_ui.simpledialog.askstring',return_value='My design'):editor.save()
             path=Path(folder)/'Layouts/Designer/My design.json';self.assertTrue(path.exists());self.assertEqual(designer_files.read(path)[1][0].kind,'text')
-        with patch('label_suite.designer_library_ui.choose_design') as chooser:editor.load();chooser.assert_called_once_with(suite.root,suite.package,editor.apply_layout)
+        with patch('label_suite.designer_library_ui.choose_design') as chooser:editor.load();chooser.assert_called_once_with(suite.root,suite.layout_root,editor.apply_layout)
     def test_text_edits_format_and_size_keep_bounds_tight(self):
         editor,suite,text=self.fixture();editor.add_text();text.value='Gen9';text.modified=True;editor.text_changed();small=editor.doc.current()
         text.value='Generation 9';text.modified=True;editor.text_changed();self.assertGreater(editor.doc.current().w,small.w)
@@ -144,12 +150,90 @@ class DesignerUI(unittest.TestCase):
         editor,suite,text=self.fixture()
         def descendants(widget):return [widget]+[item for child in widget.children for item in descendants(child)]
         header=[w.options.get('text') for w in descendants(editor.layout_header) if w.options.get('text')]
-        self.assertEqual(header,['Layout','Save','Load']);self.assertIs(editor.layout_header.parent,suite.preview_header)
+        self.assertEqual(header,['Layout','Save','Load'])
         buttons={w.options.get('text'):w for w in descendants(editor.tools)}
         self.assertNotIn('Save layout…',buttons);self.assertNotIn('Load layout…',buttons)
+        self.assertIs(editor.layout_header.parent,buttons['Size'].parent)
         actions=editor.control_row.groups[2];self.assertIs(buttons['Size'].parent.parent,actions)
         self.assertIs(buttons['Undo'].parent,actions);self.assertIs(buttons['Clear label'].parent,actions)
-        editor.draw=Mock();editor.show(True);self.assertTrue(editor.layout_header.packed);self.assertTrue(editor.tools.packed)
-        editor.show(False);self.assertFalse(editor.layout_header.packed);self.assertFalse(editor.tools.packed)
+        editor.draw=Mock();editor.show(True);self.assertTrue(editor.rotate_button.packed);self.assertTrue(editor.tools.packed)
+        editor.show(False);self.assertFalse(editor.rotate_button.packed);self.assertFalse(editor.tools.packed)
+
+    def test_object_rotation_roundtrip_and_undo(self):
+        editor,suite,text=self.fixture()
+        editor.add_text()
+        editor.add_text()
+        first,second=editor.doc.items
+        editor.rotate_selected(90)
+        self.assertEqual(editor.doc.items[0],first)
+        self.assertEqual(editor.doc.current().rotation,90)
+        stock,items=designer_files.load_bytes(designer_files.dump(editor.doc.stock,editor.doc.items))
+        self.assertEqual(tuple(editor.doc.items),items)
+        editor.doc.undo()
+        self.assertEqual(editor.doc.current(),second)
+
+    def test_asymmetric_image_rotates_clockwise_without_changing_original(self):
+        source=Pixels(2,1,bytes.fromhex('000000ffffffffff'),True)
+        image=d.turned_pixels(source,90)
+        self.assertEqual((image.width,image.height),(1,2))
+        self.assertEqual(image.bgra,source.bgra)
+        self.assertEqual(d.turned_pixels(image,270).bgra,source.bgra)
+
+    def test_rotate_preview_changes_pointer_and_arrow_coordinates_only(self):
+        editor,suite,text=self.fixture()
+        editor.draw=Mock()
+        editor.origin=(10,20)
+        editor.scale=(2,2)
+        revision=editor.doc.revision
+        editor.rotate_view()
+        self.assertEqual(editor.point(Mock(x=10,y=20)),(0,1))
+        self.assertEqual(editor.point(Mock(x=416,y=832)),(1,0))
+        self.assertEqual(editor.document_delta(1,0),(0,-1))
+        editor.rotate_view()
+        self.assertEqual(editor.point(Mock(x=10,y=20)),(0,0))
+        self.assertEqual(editor.doc.revision,revision)
+
+    def test_text_alignment_buttons_replace_both_dropdowns_and_keep_each_box_independent(self):
+        editor,suite,text=self.fixture();editor.draw=Mock();editor.add_text();text.value='Longer line\nShort';text.modified=True;editor.text_changed();first=editor.doc.current();editor.add_text();second=editor.doc.current();editor.select(first.uid)
+        def descendants(widget):return [widget]+[item for child in widget.children for item in descendants(child)]
+        self.assertFalse(any(w.options.get('textvariable') is editor.align or w.options.get('textvariable') is editor.valign for w in descendants(editor.properties)))
+        self.assertEqual(len(editor.text_alignment_buttons),6)
+        for index,(axis,value,button) in enumerate(editor.text_alignment_buttons):
+            self.assertEqual(button.options['style'],'Mode.TButton');self.assertEqual((button.grid_options['row'],button.grid_options['column']),(index//3,index%3))
+            before=editor.doc.current();button.options['command']();current=editor.doc.current()
+            self.assertEqual(current.align if axis=='horizontal' else current.valign,value.lower())
+            self.assertEqual((current.x,current.y,current.w,current.h),(before.x,before.y,before.w,before.h));self.assertEqual(editor.doc.items[1],second)
+            self.assertIn('selected',button.state());self.assertNotIn('disabled',button.state())
+            self.assertEqual(sum('selected' in other.state() for other_axis,_,other in editor.text_alignment_buttons if other_axis==axis),1)
+        self.assertEqual(editor.doc.current().uid,first.uid)
+
+    def test_text_alignment_selection_undo_and_saved_layout_restore_button_states(self):
+        editor,suite,text=self.fixture();editor.draw=Mock();editor.add_text();first=editor.doc.current();editor.add_text();second=editor.doc.current();editor.select(first.uid)
+        editor.set_text_alignment('horizontal','Right');editor.set_text_alignment('vertical','Bottom')
+        def selected():return {axis:value for axis,value,button in editor.text_alignment_buttons if 'selected' in button.state()}
+        self.assertEqual(selected(),{'horizontal':'Right','vertical':'Bottom'})
+        editor.undo();self.assertEqual(selected(),{'horizontal':'Left','vertical':'Middle'})
+        editor.set_text_alignment('horizontal','Center');editor.set_text_alignment('vertical','Top');saved=designer_files.dump(editor.doc.stock,editor.doc.items)
+        editor.select(second.uid);self.assertEqual(selected(),{'horizontal':'Left','vertical':'Middle'})
+        stock,items=designer_files.load_bytes(saved);editor.apply_layout(Path('/synthetic/Saved.json'),stock,items)
+        self.assertEqual(selected(),{'horizontal':'Left','vertical':'Middle'});editor.select(first.uid)
+        self.assertEqual(selected(),{'horizontal':'Center','vertical':'Top'});self.assertEqual((editor.doc.current().align,editor.doc.current().valign),('center','top'))
+
+    def test_text_alignment_rejects_invalid_drafts_and_ignores_busy_or_image_selection(self):
+        editor,suite,text=self.fixture();editor.add_text();text.value='Valid';text.modified=True;editor.text_changed();before=editor.doc.current();editor.warn=Mock()
+        text.value='x'*4001;text.modified=True;editor.set_text_alignment('horizontal','Right')
+        self.assertEqual(editor.doc.current(),before);self.assertEqual(text.value,'Valid');editor.warn.assert_called_once()
+        suite.busy=True;editor.refresh();editor.set_text_alignment('horizontal','Center');self.assertEqual(editor.doc.current(),before)
+        self.assertTrue(all('disabled' in button.state() for _,_,button in editor.text_alignment_buttons))
+        suite.busy=False;editor.doc.add_image(Pixels(8,4,b'\xff'*(8*4*4),True));editor.refresh(True,True);state=editor.doc.state()
+        editor.set_text_alignment('vertical','Bottom');self.assertEqual(editor.doc.state(),state);self.assertTrue(all('disabled' in button.state() and 'selected' not in button.state() for _,_,button in editor.text_alignment_buttons))
+
+    def test_text_alignment_buttons_feed_the_same_preview_and_print_renderer(self):
+        from test_qr_layout import FakeSurface
+        editor,suite,text=self.fixture();editor.add_text();text.value='Heading\nShort';text.modified=True;editor.text_changed()
+        editor.set_text_alignment('horizontal','Right');editor.set_text_alignment('vertical','Bottom');surface=FakeSurface(None,406,203)
+        with patch('label_suite.label_designer.Surface',return_value=surface):image=editor.image()
+        self.assertEqual(len(surface.texts),1);self.assertEqual(surface.texts[0][0][0],'Heading\nShort');self.assertEqual(surface.texts[0][1]['align'],'right');self.assertEqual(surface.texts[0][1]['valign'],'bottom')
+        self.assertEqual((image.width,image.height),(406,203));self.assertTrue(image.monochrome)
 
 if __name__=='__main__':unittest.main()

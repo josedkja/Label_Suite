@@ -5,6 +5,9 @@ import time
 import uuid
 from .security import local, tree
 
+class RollbackUncertain(OSError):
+    """A file or metadata rollback did not finish; retain every recovery copy."""
+
 def rename_directory(source, target, notify=lambda text:None):
     """Wait briefly for Windows sharing locks, never bypass access controls."""
     for attempt in range(61):
@@ -28,12 +31,16 @@ def deploy(stage, destination, apply_metadata, rollback_metadata, notify=lambda 
         metadata_started=True
         apply_metadata()
     except BaseException:
+        failures=[]
         try:
             if metadata_started:rollback_metadata()
-        finally:
+        except BaseException as exc:failures.append(exc)
+        try:
             notify('Restoring the previous installation…')
             if swapped and destination.exists():tree(destination);shutil.rmtree(destination)
             if had_previous and backup.exists():rename_directory(backup,destination,notify)
+        except BaseException as exc:failures.append(exc)
+        if failures:raise RollbackUncertain('Recovery is incomplete. Keep the offline installer and recovery copy; retry Repair/Update.') from failures[0]
         raise
     if backup.exists():
         try:tree(backup);shutil.rmtree(backup)

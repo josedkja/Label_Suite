@@ -18,7 +18,7 @@ class AuditRegressions(unittest.TestCase):
             with patch.object(C,'string_at',side_effect=read),self.assertRaises(ValueError):w.API.paste_image(api)
             self.assertEqual(reads,[40])
     def test_shell_path_is_only_in_environment_data(self):
-        cmd=Path('/synthetic/Windows/System32/cmd.exe')
+        cmd=Path(tempfile.gettempdir()).resolve() / Path('synthetic/Windows/System32/cmd.exe')
         command=removal_command(cmd)
         self.assertTrue(command.endswith('/d /s /v:off /q /c ""%LS_HELPER_SCRIPT%""'))
         for path in ('A&B','A B','A(B)','A%USERNAME%B','A!B'):
@@ -81,6 +81,6 @@ class AuditRegressions(unittest.TestCase):
             (folder/'events-test.jsonl').write_text('[]\nnull\n"secret"\n{bad\n'+('x'*20000)+'\n'+json.dumps(record)+'\n')
             s.export_diagnostics(folder,folder/'out.json');self.assertEqual(json.loads((folder/'out.json').read_text()),[record])
     def test_publisher_geometry_outside_exception(self):
-        path=Path(__file__).parents[1]/'Maintainer/publisher_app/ui.py';tree=ast.parse(path.read_text())
+        path=Path(__file__).parents[1]/'Maintainer/publisher_app/ui.py';tree=ast.parse(path.read_text(encoding='utf-8'))
         for handler in (n for n in ast.walk(tree) if isinstance(n,ast.ExceptHandler)):
             self.assertFalse(any(isinstance(n,ast.Attribute) and n.attr in ('geometry','minsize') for node in handler.body for n in ast.walk(node)))

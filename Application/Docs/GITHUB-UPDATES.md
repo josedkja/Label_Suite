@@ -12,7 +12,7 @@ The installer marks a pending transaction before replacement. A verified snapsho
 
 Deletion checks leases, native runtime use and the setup lock. Newer/uncompleted downloads and live processes are not removed. Locked files are retried after startup and periodically while the app runs. Unknown/unverifiable old folders are preserved for manual review instead of guessing that their contents are disposable. No downloaded ZIP outside the app's managed directories is targeted.
 
-Legacy .log files in the application's old Logs folder are deleted. Current Diagnostics event JSONL files remain bounded and redacted; operational Docu Cam inventory is separate and intentionally retained.
+Legacy .log files in the application's old Logs folder are deleted. Current Diagnostics event JSONL files remain bounded and redacted; new Docu Cam records keep serial, time and copy count locally. Existing records are left untouched.
 
 Automatic rollback/recovery remains available when installation fails. There is no permanent Restore previous version button after successful verification; use a trusted offline installer if a later downgrade is deliberately needed.
 
@@ -26,6 +26,12 @@ The updater explicitly starts helpers in their verified package folder. Both gra
 
 ## Saved QR layouts
 
-Installation-local Layouts/QR and Layouts/Designer JSON files are mutable user data. Only bounded, plain local JSON files in those exact folders are exempt from installed program-file verification. Program files remain fully verified; downloaded and published releases cannot include user layouts in their manifests. Updates merge retained layouts and the current installation's layouts into the verified stage after code verification, then atomically deploy the combined tree. Rollback restores the original tree. Recovery runtime packages omit layouts and user names; removal separately copies layouts to per-user RetainedLayouts, and a later installation restores them. Layouts are never version-cache cleanup targets.
+User-selected layouts are stored under the user profile outside installed application files. Updates copy earlier layouts into this separate area without replacing newer user copies. Do not publish layouts.
 
 Designer files are complete user documents containing text and embedded monochrome images. They follow the same update/removal retention path as QR templates, with separate count/size limits, and remain excluded from source and release manifests.
+
+## Integrated Printer Kit
+Starting with 3.0.48 the reviewed source inventory includes Printer Kit.
+The installed suite and Printer Kit share one version, package and update.
+Keep the helper closed for replacement. No driver exports or local queues
+are part of the release. Existing standalone copies are independent.

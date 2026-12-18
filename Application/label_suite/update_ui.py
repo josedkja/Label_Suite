@@ -5,13 +5,14 @@ import tkinter as tk
 from tkinter import ttk
 from . import VERSION,updates
 from .security import event
+from .printer_settings import kit_running
 
 class UpdatePanel:
     """Checks only when the Settings section opens; one Update action."""
     def __init__(self,suite,parent):
         self.suite=suite;self.parent=parent;self.busy=False;self.release=None;self.package=None;self.events=queue.Queue();self.cancel=threading.Event();self.closed=False;self.visible=False;self.poll_job=None
         suite.update_cancel=self.cancel
-        ttk.Label(parent,text=f'Installed version: {VERSION}',font=('Segoe UI',12,'bold')).pack(anchor='w',pady=(0,12))
+        ttk.Label(parent,text=f'Label Suite {VERSION}  ·  Includes Printer Kit',font=('Segoe UI',12,'bold')).pack(anchor='w',pady=(0,12))
         self.status=ttk.Label(parent,text='Open Updates to check for a newer version.',wraplength=600,font=('Segoe UI',11));self.status.pack(anchor='w',pady=(0,12))
         self.apply=ttk.Button(parent,text='Update',style='Primary.TButton',state='disabled',command=self.download);self.apply.pack(anchor='w',pady=6)
         self.bar=ttk.Progressbar(parent,maximum=100);self.bar.pack(fill='x',pady=10)
@@ -20,6 +21,7 @@ class UpdatePanel:
 
     def destroyed(self,event):
         if event.widget!=self.parent:return
+        self.suite.updating_kit=False
         self.closed=True;self.cancel.set()
         if self.poll_job is not None:
             try:self.parent.after_cancel(self.poll_job)
@@ -56,8 +58,13 @@ class UpdatePanel:
         self.worker(lambda:updates.download(self.release,lambda p:self.events.put(('progress',p)),self.cancel),'downloaded')
 
     def handoff(self):
+        if getattr(getattr(self.suite,'publisher_panel',None),'busy',False) is True:
+            self.append('Wait for Publisher to finish, then click Update again.');self.apply.configure(state='normal');return
+        if kit_running(self.suite):
+            self.append('Close Printer Kit, then click Update again.');self.apply.configure(state='normal');return
         if self.suite.busy:
             self.append('Download verified. Finish printing, then click Update.');self.apply.configure(state='normal');return
+        self.suite.updating_kit=True
         self.append('Verifying the package and starting the update…')
         self.worker(lambda:updates.launch(self.package,silent=True,number=self.release.number),'launched')
 
@@ -67,6 +74,7 @@ class UpdatePanel:
             try:kind,value=self.events.get_nowait()
             except queue.Empty:break
             if kind=='progress':self.bar['value']=value;continue
+            if kind=='error':self.suite.updating_kit=False
             self.busy=False;self.bar.stop();self.bar.configure(mode='determinate')
             if kind=='checked':
                 self.release=value;self.package=None;self.bar['value']=0

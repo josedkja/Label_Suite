@@ -6,7 +6,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock,patch
 sys.path.insert(0,str(Path(__file__).absolute().parents[1]))
 from label_suite.app import Suite
-from label_suite.security import load_settings
+from label_suite.security import restore_defaults,load_settings
 
 class FirstSelection(unittest.TestCase):
     def ui(self,folder,default=''):
@@ -15,10 +15,10 @@ class FirstSelection(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             ui=self.ui(folder);ui.queue_name.get.return_value='Brother'
             Suite.printer_selected(ui)
-            self.assertEqual(load_settings(ui.settings_file)['printers']['Visitor'],'Brother')
+            self.assertEqual(restore_defaults(load_settings(ui.settings_file),ui.installed)['printers']['Visitor'],'Brother')
             self.assertEqual(ui.settings['printers']['Docu Cam'],'Zebra')
             ui.queue_name.get.return_value='Other';Suite.printer_selected(ui)
-            self.assertEqual(load_settings(ui.settings_file)['printers']['Visitor'],'Brother')
+            self.assertEqual(restore_defaults(load_settings(ui.settings_file),ui.installed)['printers']['Visitor'],'Brother')
     def test_missing_saved_queue_is_not_replaced(self):
         with tempfile.TemporaryDirectory() as folder:
             ui=self.ui(folder,'Offline queue');ui.queue_name.get.return_value='Brother'

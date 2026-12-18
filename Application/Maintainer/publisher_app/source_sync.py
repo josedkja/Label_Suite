@@ -11,11 +11,13 @@ MARKER='label-suite-source.json'
 MAX_SOURCE=24*1024*1024
 
 def source_files(package):
-    from .publish import PublishError
+    from .publish import PublishError,inspect_package
+    from label_suite.release_policy import SOURCE_FILES
     files={};total=0
     from label_suite.updates import MAX_ZIP
     with package.path.open('rb') as stream:archive=stream.read(MAX_ZIP+1)
     if len(archive)!=package.size or hashlib.sha256(archive).hexdigest()!=package.digest:raise PublishError('The release package changed before source preparation. Nothing was committed.')
+    if inspect_package(package.path)!=package:raise PublishError("The package changed before source preparation.")
     with zipfile.ZipFile(io.BytesIO(archive)) as z:
         for item in z.infolist():
             prefix='Label-Suite/'
@@ -24,7 +26,7 @@ def source_files(package):
             if name=='Label_Suite_Installer.cmd':pass
             elif name.startswith('Application/'):
                 relative=name[len('Application/'):]
-                if relative.startswith(('Runtime/','Layouts/')) or relative in ('MANIFEST.json','INSTALL-ID','COMPONENTS.json') or '__pycache__' in relative.split('/'):continue
+                if relative not in SOURCE_FILES:continue
             else:continue
             if item.file_size>4*1024*1024:raise PublishError('A source file exceeds the repository upload limit.')
             raw=z.read(item);total+=len(raw)
@@ -34,11 +36,11 @@ def source_files(package):
     number=package.number
     files['README.md']=f'''# Label Suite {number}
 
-Windows label printing and offline Website/Wi-Fi QR generation. Includes Student Device, Docu Cam, Visitor, Mailing Address, Shipping Label, QR Generator and a slide-style Label Designer with text/image objects and saved layouts.
+Windows label printing and offline Website/Wi-Fi/Text QR generation. Includes Student Device, Docu Cam, Visitor, Mailing Address, Shipping Label, QR Generator and a slide-style Label Designer with text/image objects and saved layouts.
 
 ## Install
 
-Download **Label-Suite-{number}-Full-Windows-x64.zip** from [Releases](https://github.com/josedkja/Label_Suite/releases/latest), extract the entire ZIP and run Label_Suite_Installer.cmd. Use Install or Repair/Update. The full ZIP includes Python 3.14.10 x64, icons and source; no separate Python installation or administrator elevation is requested. Installed printer drivers are required.
+Download **Label-Suite-{number}-Full-Windows-x64.zip** from [Releases](https://github.com/josedkja/Label_Suite/releases/latest), extract the entire ZIP and run Label_Suite_Installer.cmd. Use Install or Repair/Update. The full ZIP includes Python 3.14.11 x64, icons and source; no separate Python installation or administrator elevation is requested. Settings > Printer Kit manages printer exports and installs with elevation when needed. Settings > Updates updates both tools in one release.
 
 GitHub's Source code ZIP is the source repository, not a complete installer. Runtime files are excluded from repository commits.
 
@@ -46,7 +48,7 @@ GitHub's Source code ZIP is the source repository, not a complete installer. Run
 
 Opening Settings → Updates checks for the latest stable release. The single Update button downloads/verifies it, restarts the suite and shows installation progress. Managed old versions are removed after the installed app starts and verifies successfully; failed or unfinished updates retain recovery.
 
-The optional Label Suite Publisher updates this repository's project source and documentation through a normal commit on its default branch, then publishes a matching stable installer release. Branch protections are respected. Source and release publication are separate remote transactions: if a later upload fails, the source commit may remain and the release may remain a draft. Review the Publisher activity log before retrying.
+The optional Label Suite Publisher is available from Settings > Publisher on maintainer installations. It updates this repository's project source and documentation through a normal commit on its default branch, then publishes a matching stable installer release. Branch protections are respected. Source and release publication are separate remote transactions: if a later upload fails, the source commit may remain and the release may remain a draft. Review the Publisher activity log before retrying.
 
 ## Source and documentation
 
@@ -61,7 +63,7 @@ GitHub workflow files and unrelated repository files are preserved. Previously P
 Native Windows installation, credentials, updates and physical printer acceptance remain required before wider deployment. Automated tests are not a security certification.
 '''.encode()
     files['CHANGELOG.md']=f'# Label Suite {number}\n\nCurrent version: **{number}**. See [application release notes](Application/README.md) and [validation](Application/Docs/VALIDATION.md).\n'.encode()
-    files['SECURITY.md']=b'''# Security\n\nDo not post tokens, passwords, student names, addresses or screenshots containing private data in public issues. Report security findings privately to the repository owner. No dedicated external security contact is configured by this package.\n\nPer-user setup does not request elevation. File operations reject network/linked paths; installed network printers are allowed. GitHub access is limited to explicit updater/Publisher actions. QR contents are not fetched. Operational Docu Cam inventory is identifiable local data and is retained on uninstall, along with settings and encrypted Publisher credentials.\n\nUse expiring fine-grained tokens limited to this repository with Contents read/write. Protect the maintainer account with MFA and follow repository branch protections. The Publisher does not change GitHub Actions workflows or bypass protection. Checksums provide integrity, not independent publisher signing. Complete Windows validation and dependency/security review before deployment.\n\nSee [audit remediation](Application/Docs/AUDIT-FIXES-3.0.27.md).\n'''
+    files['SECURITY.md']=b'''# Security\n\nDo not post tokens, passwords, student names, addresses or screenshots containing private data in public issues. Report security findings privately to the repository owner. No dedicated external security contact is configured by this package.\n\nPer-user setup does not request elevation. File operations reject network/linked paths; installed network printers are allowed. GitHub access is limited to explicit updater/Publisher actions. QR contents are not fetched. Docu Cam serials, copy counts and timestamps remain local. Printer Kit activity is not logged to disk. Printer exports contain private configuration and must stay outside source and releases.\n\nUse expiring fine-grained tokens limited to this repository with Contents read/write. Protect the maintainer account with MFA and follow repository branch protections. The Publisher does not change GitHub Actions workflows or bypass protection. Checksums provide integrity, not independent publisher signing. Complete Windows validation and dependency/security review before deployment.\n\nSee [audit remediation](Application/Docs/AUDIT-FIXES-3.0.27.md).\n'''
     files[MARKER]=(json.dumps({'format':1,'version':number,'files':{n:hashlib.sha256(raw).hexdigest() for n,raw in sorted(files.items())}},indent=2)+'\n').encode()
     return files
 

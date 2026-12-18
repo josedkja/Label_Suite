@@ -10,12 +10,25 @@ import zipfile
 
 sys.path.insert(0,str(Path(__file__).absolute().parents[2]));sys.path.insert(0,str(Path(__file__).absolute().parents[1]));from publisher_app import credentials,publish
 
-class PublisherTests(unittest.TestCase):
+class RuntimeFixture:
+    def setUp(self):
+        from label_suite import release_policy
+        # Synthetic bytes cannot masquerade as an official runtime in production.
+        # Only the tests replace the trusted runtime inventory with fixture hashes.
+        runtime={n:hashlib.sha256(b'fixture').hexdigest() for n in publish.REQUIRED if n.startswith('Runtime/')}
+        patcher=patch.object(release_policy,'trusted_runtime',return_value=runtime)
+        patcher.start();self.addCleanup(patcher.stop)
+
+class PublisherTests(RuntimeFixture,unittest.TestCase):
     def package(self,base,number='3.0.16'):
-        path=base/f'Label-Suite-{number}-Full-Windows-x64.zip';files={name:b'fixture' for name in publish.REQUIRED}
+        path=base/f'Label-Suite-{number}-Full-Windows-x64.zip'
+        from label_suite.release_policy import SOURCE_FILES
+        root=Path(__file__).absolute().parents[2]
+        files={name:(root/name).read_bytes() for name in SOURCE_FILES}
+        files.update({name:b'fixture' for name in publish.REQUIRED if name.startswith('Runtime/')})
         manifest={'version':number,'files':{n:hashlib.sha256(v).hexdigest() for n,v in files.items()}}
         with zipfile.ZipFile(path,'w') as z:
-            z.writestr('Label-Suite/Label_Suite_Installer.cmd',b'@echo off\r\n');z.writestr('Label-Suite/Application/MANIFEST.json',json.dumps(manifest))
+            z.writestr('Label-Suite/Label_Suite_Installer.cmd',files['Tools/installer.cmd']);z.writestr('Label-Suite/Application/MANIFEST.json',json.dumps(manifest))
             for name,data in files.items():z.writestr('Label-Suite/Application/'+name,data)
         return publish.inspect_package(path)
     def test_password_derived_key_depends_on_password_and_salt(self):
@@ -94,3 +107,35 @@ class PublisherTests(unittest.TestCase):
             package=self.package(Path(folder));package.path.write_bytes(b'changed');client,calls=self.client(package)
             with self.assertRaises((ValueError,zipfile.BadZipFile)):client.publish(package)
             self.assertEqual(calls,[])
+
+class EmbeddedSettingsTests(unittest.TestCase):
+    def test_shared_ui_does_not_change_settings_window_or_upload(self):
+        from unittest.mock import MagicMock
+        from Maintainer.publisher_app import ui
+        owner=MagicMock();parent=MagicMock();suite=MagicMock()
+        suite.updating_kit=False
+        with patch.object(ui,'ttk'),patch.object(ui,'tk'),patch.object(ui.publish,'GitHub') as github:
+            panel=ui.Publisher(owner,parent=parent,suite=suite)
+            owner.title.assert_not_called()
+            owner.protocol.assert_not_called()
+            panel.poll()
+            self.assertEqual(owner.after.call_count,2)
+            panel.package=MagicMock()
+            with patch.object(ui.messagebox,'askyesno',return_value=False),patch.object(panel,'run') as run:
+                panel.begin()
+                run.assert_not_called()
+            github.assert_not_called()
+            panel.destroyed(MagicMock(widget=owner))
+            self.assertTrue(panel.closed)
+            panel.password.set.assert_called_with('')
+            owner.after_cancel.assert_called_once()
+
+    def test_standalone_has_only_one_startup_timer(self):
+        from unittest.mock import MagicMock
+        from Maintainer.publisher_app import ui
+        owner=MagicMock()
+        with patch.object(ui,'ttk'),patch.object(ui,'tk'):
+            panel=ui.Publisher(owner)
+            panel.poll()
+            panel.poll()
+            self.assertEqual([x.args[0] for x in owner.after.call_args_list],[1000,100,100,100])

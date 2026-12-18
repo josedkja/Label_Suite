@@ -11,7 +11,7 @@ from .ui_helpers import alignment_icon,center_icon,direction_icon
 
 
 def signature(entry):
-    keys=('kind','ssid','password','security','hidden') if entry['kind']=='Wi-Fi' else ('kind','url')
+    keys={'Website':('kind','url'),'Wi-Fi':('kind','ssid','password','security','hidden'),'Text':('kind','text')}.get(entry['kind'],('kind',))
     return tuple(entry[k] for k in keys)
 
 
@@ -19,7 +19,11 @@ def generate_entries(entries):
     codes=[];errors=[]
     for i,e in enumerate(entries):
         try:
-            payload=qr.wifi_payload(e['ssid'],e['password'],e['security'],e['hidden']) if e['kind']=='Wi-Fi' else qr.normalize_url(e['url'])
+            kind=e.get('kind')
+            if kind=='Website':payload=qr.normalize_url(e.get('url',''))
+            elif kind=='Wi-Fi':payload=qr.wifi_payload(e.get('ssid',''),e.get('password',''),e.get('security','WPA/WPA2'),e.get('hidden',False))
+            elif kind=='Text':payload=qr.text_payload(e.get('text',''))
+            else:raise ValueError('Choose Website, Wi-Fi or Text.')
             codes.append(qr.generate_payload(payload))
         except ValueError as exc:codes.append(None);errors.append(f'QR {i+1}: {exc}')
     return tuple(codes),tuple(errors)
@@ -35,14 +39,18 @@ class InlineQR:
             button=ttk.Button(top,text=text,style='Mode.TButton',command=lambda value=n:self.set_count(value));button.pack(side='left',padx=(0,5));self.count_buttons.append(button)
         stock=ttk.Combobox(top,textvariable=self.stock,values=list(qr.STOCKS),state='readonly',width=18);stock.pack(side='right');stock.bind('<<ComboboxSelected>>',self.reset)
         self.pagebar=ttk.Frame(parent);self.page_buttons=[];self.active_page=0
-        self.tabs=ttk.Frame(parent);self.tabs.pack(fill='x');self.inputs=[];self.pages=[];self.groups=[];self.password_entries=[];self.password_shown=[];self.hidden_controls=[]
+        self.tabs=ttk.Frame(parent);self.tabs.pack(fill='x');self.inputs=[];self.pages=[];self.groups=[];self.password_entries=[];self.password_shown=[];self.hidden_controls=[];self.text_groups=[];self.text_inputs=[]
         for i in range(2):
             button=ttk.Button(self.pagebar,text=f'QR {i+1}',style='Mode.TButton',command=lambda index=i:self.show_page(index));button.pack(side='left',fill='x',expand=True,padx=(0,5));self.page_buttons.append(button)
             page=ttk.Frame(self.tabs,padding=12);self.pages.append(page)
-            variables={key:tk.StringVar(value=value) for key,value in {'kind':'Website','url':'','ssid':'','password':'','security':'WPA/WPA2','title':'','date':date.today().isoformat()}.items()};variables['hidden']=tk.BooleanVar();self.inputs.append(variables)
-            self.field(page,'Type',variables['kind'],('Website','Wi-Fi'))
-            website=ttk.Frame(page);wifi=ttk.Frame(page);captions=ttk.Frame(page)
+            variables={key:tk.StringVar(value=value) for key,value in {'kind':'Website','url':'','text':'','ssid':'','password':'','security':'WPA/WPA2','title':'','date':date.today().isoformat()}.items()};variables['hidden']=tk.BooleanVar();self.inputs.append(variables)
+            self.field(page,'Type',variables['kind'],('Website','Wi-Fi','Text'))
+            website=ttk.Frame(page);wifi=ttk.Frame(page);text_group=ttk.Frame(page);captions=ttk.Frame(page)
             self.field(website,'Website URL',variables['url'])
+            ttk.Label(text_group,text='Text').pack(anchor='w',pady=(5,2))
+            editor=suite.text_editor(text_group,4);self.text_groups.append(text_group);self.text_inputs.append(editor)
+            editor.bind('<<Modified>>',lambda event,index=i:self.text_changed(index))
+            variables['text'].trace_add('write',lambda *args,index=i:self.sync_text(index))
             ssid_row=ttk.Frame(wifi);ssid_row.pack(fill='x',pady=(5,2))
             ttk.Label(ssid_row,text='Network name (SSID)').pack(side='left')
             ttk.Checkbutton(ssid_row,text='Hidden network',variable=variables['hidden']).pack(side='right')
@@ -112,9 +120,24 @@ class InlineQR:
 
     def switch_type(self,index):
         self.mask_password(index)
-        web,wifi,captions,password=self.groups[index];web.pack_forget();wifi.pack_forget()
-        (wifi if self.inputs[index]['kind'].get()=='Wi-Fi' else web).pack(fill='x',before=captions)
+        web,wifi,captions,password=self.groups[index];text=self.text_groups[index]
+        for group in (web,wifi,text):group.pack_forget()
+        selected={'Website':web,'Wi-Fi':wifi,'Text':text}.get(self.inputs[index]['kind'].get())
+        if selected:selected.pack(fill='x',before=captions)
         self.switch_security(index)
+
+    def text_changed(self,index):
+        editor=self.text_inputs[index]
+        if not editor.edit_modified():return
+        editor.edit_modified(False)
+        value=editor.get('1.0','end-1c')
+        if value!=self.inputs[index]['text'].get():self.inputs[index]['text'].set(value)
+
+    def sync_text(self,index):
+        editor=self.text_inputs[index];value=self.inputs[index]['text'].get()
+        if editor.get('1.0','end-1c')==value:return
+        editor.delete('1.0','end');editor.insert('1.0',value);editor.edit_modified(False)
+        editor.edit_reset()
 
     def switch_security(self,index):
         self.mask_password(index)
@@ -322,16 +345,16 @@ class InlineQR:
         name=simpledialog.askstring('Save layout','Layout name:',initialvalue=getattr(self,'template_name','QR layout'),parent=self.root)
         if not name:return
         try:
-            path=local(self.suite.package/saved_layouts.RELATIVE/saved_layouts.filename(name))
+            path=local(self.suite.layout_root/saved_layouts.RELATIVE/saved_layouts.filename(name))
             if path.exists() and not messagebox.askyesno('Replace layout','Replace the saved layout with this name?',parent=self.root):return
-            saved_layouts.save(self.suite.package,name,self.stock.get(),self.count.get(),self.boxes);self.template_name=path.stem;self.suite.status.configure(text='Layout saved.')
+            saved_layouts.save(self.suite.layout_root,name,self.stock.get(),self.count.get(),self.boxes);self.template_name=path.stem;self.suite.status.configure(text='Layout saved.')
         except ValueError as exc:messagebox.showerror('Save layout',str(exc),parent=self.root)
         except OSError:messagebox.showerror('Save layout','The installation layout folder could not be written. Check local write access.',parent=self.root)
 
     def load(self):
         if self.suite.busy:return
         from .layout_library_ui import choose_layout
-        choose_layout(self.root,self.suite.package,self.apply_template)
+        choose_layout(self.root,self.suite.layout_root,self.apply_template)
 
     def apply_template(self,path,stock,count,boxes):
         if self.suite.busy:return
@@ -351,5 +374,5 @@ class InlineQR:
         if self.suite.busy:return
         for index,e in enumerate(self.inputs):
             self.mask_password(index)
-            for key in ('url','ssid','password','title'):e[key].set('')
+            for key in ('url','text','ssid','password','title'):e[key].set('')
             e['date'].set(date.today().isoformat());e['hidden'].set(False)

@@ -5,7 +5,7 @@ sys.path.insert(0,str(Path(__file__).absolute().parents[2]));sys.path.insert(0,s
 from publisher_app import source_sync as s,publish
 import test_publisher as fixtures
 
-class SourceTests(unittest.TestCase):
+class SourceTests(fixtures.RuntimeFixture,unittest.TestCase):
     def test_source_excludes_runtime_and_updates_readme_version(self):
         with tempfile.TemporaryDirectory() as folder:
             package=fixtures.PublisherTests().package(Path(folder));files=s.source_files(package)
@@ -23,6 +23,7 @@ class SourceTests(unittest.TestCase):
             if '/git/commits/' in url:return {'tree':{'sha':'b'*40}}
             if '/git/trees/' in url:return {'truncated':False,'tree':[{'path':'unrelated.txt','sha':'c'*40}]+([{'path':s.MARKER,'sha':'d'*40}] if marker is not None else [])}
             if '/git/blobs/' in url:return {'encoding':'base64','size':len(marker),'content':base64.b64encode(marker).decode()}
+            if url.endswith('/git/blobs'):return {'sha':'c'*40}
             if url.endswith('/git/trees'):return {'sha':'e'*40}
             if url.endswith('/git/commits'):return {'sha':'f'*40}
             if '/git/refs/heads/' in url:return {'object':{'sha':'f'*40}}

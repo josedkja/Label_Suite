@@ -95,7 +95,7 @@ class SavedDocuments(unittest.TestCase):
             root=Path(folder);doc=self.sample()
             for name in ('../escape','CON','a/b','x:stream'):
                 with self.assertRaises(ValueError):f.save(root,name,doc.stock,doc.items)
-            link=root/'linked';link.symlink_to(root,target_is_directory=True)
+            link=root/'linked';test_updates.directory_link(link)
             with self.assertRaises(ValueError):f.save(link,'Bad',doc.stock,doc.items)
         with self.assertRaises(ValueError):f.read('https://example.com/design.json')
     def test_old_editor_settings_migrate_to_designer_without_losing_preferences(self):

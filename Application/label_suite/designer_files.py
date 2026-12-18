@@ -42,6 +42,7 @@ def dump(stock,items):
     items=design.validate(stock,items);objects=[];images={}
     for item in items:
         obj={key:getattr(item,key) for key in ('uid','kind','x','y','w','h')}
+        if item.rotation:obj['rotation']=item.rotation
         if item.kind=='text':obj.update({key:getattr(item,key) for key in ('text','font','bold','align','valign','auto_fit')})
         else:
             data=png(item.image);key=hashlib.sha256(data).hexdigest();images[key]=base64.b64encode(data).decode('ascii');obj['image']=key
@@ -73,6 +74,7 @@ def load_bytes(raw):
         for value in obj['objects']:
             if not isinstance(value,dict):raise ValueError('Invalid design object.')
             common={'uid','kind','x','y','w','h'}
+            if 'rotation' in value:common.add('rotation')
             if value.get('kind')=='text':
                 if set(value)!=common|{'text','font','bold','align','valign','auto_fit'}:raise ValueError('Invalid text fields.')
                 item=design.Item(**value)

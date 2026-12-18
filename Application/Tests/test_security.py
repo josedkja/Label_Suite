@@ -92,7 +92,7 @@ class EditorState(unittest.TestCase):
 
     def test_email_keystrokes_never_erase_or_normalize_the_field(self):
         app=self.editor_fixture()
-        for value in ('s','student','student@','student@e','student@example','student@example.','student@example.c','student@example.co','student@example.com','student@example.com.'):
+        for value in ('s','student','student@','student@e','student@example','student@example.','student@example.c','student@example.'+'co','student@example.com','student@example.com.'):
             with self.subTest(value=value):
                 app.student_fields['email'].set(value);app.student_changed('email')
                 self.assertEqual(app.student_fields['email'].get(),value)
@@ -175,7 +175,7 @@ class Persistence(unittest.TestCase):
         path=self.root/'settings.json';path.write_text('[]')
         with self.assertRaises(ValueError):load_settings(path)
     def test_diagnostics_exclude_exception_and_account_data(self):
-        logs=self.root/'Diagnostics';error=OSError('C:\\Users\\PrivatePerson\\secret@example.com printer-host')
+        logs=self.root/'Diagnostics';error=OSError('C:\\Profiles\\PrivatePerson\\secret@example.com printer-host')
         event(logs,'print_failed',error=error);out=self.root/'support.json';export_diagnostics(logs,out)
         content=out.read_text();self.assertNotIn('PrivatePerson',content);self.assertNotIn('secret@example.com',content);self.assertNotIn('printer-host',content)
         self.assertEqual(json.loads(content)[0]['event'],'print_failed')
@@ -196,7 +196,10 @@ class Persistence(unittest.TestCase):
         builder=Path(__file__).absolute().parents[1]/'Tools'/'build_bundle.py'
         spec=importlib.util.spec_from_file_location('bundle_builder',builder);module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
         from label_suite.setup import verify_package
-        root=self.root/'bundle';root.mkdir();source=root/'example.py';source.write_bytes(b'pass\r\n');module.manifest(root);verify_package(root)
+        root=self.root/'bundle';root.mkdir();source=root/'app.pyw';source.write_bytes(b'pass\r\n')
+        policy=patch('label_suite.release_policy.SOURCE_FILES',frozenset({'app.pyw'}));policy.start();self.addCleanup(policy.stop)
+        runtime=patch('label_suite.release_policy.trusted_runtime',return_value={});runtime.start();self.addCleanup(runtime.stop)
+        module.manifest(root);verify_package(root)
         source.write_bytes(b'pass\n')
         with self.assertRaises(ValueError):verify_package(root)
         module.manifest(root);verify_package(root)

@@ -1,4 +1,33 @@
-# Label Suite 3.0.40 — validation
+# Label Suite 3.0.44 — validation
+
+**Current delivery is source-only.** The full installer remains pending the
+verified Python 3.14.11 Windows x64 runtime. Full-bundle checks described below
+were performed for 3.0.40; they have not been performed for a 3.0.44 installer.
+
+2 x 1 print regressions reproduce the old printable-area shrink/offset behavior
+and verify requested-size placement at 203, 300, 600 and asymmetric DPI;
+physical/hardware margins; minimal whole-content translation without resizing;
+nonwhite and oversized ink bounds; rejection before StartDoc; portrait rotation;
+standards-compliant custom paper fields; accepted/rejected/unsupported public
+scaling; batch preflight; all three Student Device/Docu Cam/Label Designer frame
+sources; and numeric-only diagnostics. These use simulated Windows drivers;
+replacement-printer model, configured resolution and physical output still
+need confirmation. No successful printer-specific test is claimed.
+
+Text alignment regressions cover all six buttons replacing both dropdowns,
+selection highlighting, independent formatting per text box, stable object
+geometry, selection and Undo, saved-layout round trips, invalid draft rejection,
+busy/image guards and the same alignment values reaching preview/print rendering.
+
+Text QR regressions cover literal Unicode and multiline content, exact
+whitespace, the 2,048-byte UTF-8 limit, invalid controls/surrogates, no fetching
+or process execution, independent types in each QR, mode-specific fields,
+text-widget/model synchronization, live-generation invalidation, stale-result
+protection, Clear/undo-buffer behavior, shared thermal rendering/PNG export,
+and exclusion from settings, diagnostics and geometry-only templates.
+The independent system QR reader decodes the generated text correctly; it is
+used only for verification and is not a new runtime dependency.
+
 
 The full Windows ZIP is checked for CRC errors, exact manifest hashes and local launcher/documentation paths. Runtime/icons are compared byte-for-byte with the previously verified bundle. Publisher validates the final full ZIP, and source generation excludes Runtime and installation state while retaining icons, code and current documentation.
 
@@ -16,7 +45,7 @@ Movement regressions check the restored arrow-pad positions and executable comma
 
 Preview regressions check header Save/Load placement and removal of duplicate lower actions, lower-right Size/Undo/Clear grouping, measured row layouts at screenshot/narrow widths and scaled control sizes, late font measurements, height release after resizing, compact Designer legend visibility, restoration of other categories and safe QR transitions when the size hint is hidden. Check required info remains available when routine legends are hidden. These are headless geometry/widget checks; native Windows DPI/window rendering still needs acceptance.
 
-The complete automated suites pass **296 tests (280 application, 16 Publisher)**. Native Windows clipboard interactions, actual DPI rendering and physical printing remain acceptance requirements.
+The complete automated suites pass **361 tests (345 application, 16 Publisher)**. Native Windows clipboard interactions, actual DPI rendering and physical printing remain acceptance requirements.
 
 The student paste tests continue to cover browser file-input placeholders without storing real student data in fixtures.
 

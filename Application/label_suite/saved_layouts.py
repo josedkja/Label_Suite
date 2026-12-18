@@ -49,7 +49,7 @@ def catalog(package):
         records.append((path,stock,count))
     return tuple(records)
 
-def preserve(source,target):
+def preserve(source,target,*,replace=True):
     """Merge only bounded JSON data; program manifests and code are never changed."""
     target=local(target);copied=0
     for relative,reader,maximum,limit in ((RELATIVE,user_files,qr_layout.MAX_TEMPLATE,MAX_LAYOUTS),('Layouts/Designer',designer_files,8*1024*1024,50)):
@@ -57,6 +57,7 @@ def preserve(source,target):
         existing.update({p.name.casefold():p.stat().st_size for p in files})
         if len(existing)>limit or sum(existing.values())>100*1024*1024:raise ValueError('The saved layout storage limit was exceeded.')
         for path in files:
+            if not replace and local(target/relative/path.name).exists():continue
             with path.open('rb') as stream:raw=stream.read(maximum+1)
             if len(raw)>maximum:raise ValueError('A saved layout exceeds its size limit.')
             atomic_bytes(local(target/relative/path.name),raw);copied+=1

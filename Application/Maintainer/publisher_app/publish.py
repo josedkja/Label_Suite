@@ -11,6 +11,7 @@ from urllib.parse import quote,urlsplit
 from urllib.request import Request,build_opener,HTTPSHandler,HTTPRedirectHandler,ProxyHandler
 import zipfile
 from label_suite.security import local
+from label_suite.release_policy import validate_files,screen_source
 from label_suite.updates import safe_name,REQUIRED,MAX_TREE,MAX_FILES,MAX_ZIP
 
 REPO='josedkja/Label_Suite'
@@ -49,8 +50,15 @@ def inspect_package(path):
             safe_name(name)
             if name.casefold().startswith('layouts/'):raise PublishError('Saved user layouts cannot be published in a release.')
             if Path(name).suffix.lower() in ('.ps1','.vbs'):raise PublishError('Legacy scripts cannot be published.')
+            if name.endswith(('.py','.pyw','.cmd','.md','.txt','.json')) and not name.startswith('Runtime/'):
+                if z.getinfo(prefix+name).file_size>4*1024*1024:raise PublishError('Source file exceeds publication limits.')
+                try:screen_source(z.read(prefix+name),name)
+                except ValueError as exc:raise PublishError(str(exc)) from None
             with z.open(prefix+name) as stream:
                 if hashlib.file_digest(stream,'sha256').hexdigest()!=digest:raise PublishError('A package file checksum is invalid.')
+        try:validate_files(files)
+        except ValueError as exc:raise PublishError(str(exc)) from None
+        if z.read('Label-Suite/Label_Suite_Installer.cmd')!=z.read(prefix+'Tools/installer.cmd'):raise PublishError('The outer installer launcher differs from the reviewed source launcher.')
         if path.name!=f'Label-Suite-{number}-Full-Windows-x64.zip':raise PublishError('Use the full installer filename matching its version.')
     with path.open('rb') as stream:digest=hashlib.file_digest(stream,'sha256').hexdigest()
     return Package(path,number,path.stat().st_size,digest,len(files))

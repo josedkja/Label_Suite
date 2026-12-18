@@ -260,6 +260,9 @@ class Surface:
                     return
             finally:self.api.SelectObject(self.dc,old);self.api.DeleteObject(font)
         raise ValueError('Text cannot fit legibly on this label. Shorten it.')
+    def ink(self,pixels,x,y,w,h):
+        # SRCAND overlays black text while preserving underlying white-space content.
+        draw_pixels(self.api,self.dc,pixels,x,y,w,h,0x008800C6)
     def image(self,pixels,x,y,w,h):
         draw_pixels(self.api,self.dc,pixels,x,y,w,h)
     def pixels(self):return Pixels(self.width,self.height,C.string_at(self.pointer,self.width*self.height*4))
@@ -280,7 +283,7 @@ def mono_bitmap(pixels):
                 raw[y*stride+x//8]&=~(0x80>>(x%8))
     return bytes(raw)
 
-def draw_pixels(api,dc,pixels,x,y,w,h):
+def draw_pixels(api,dc,pixels,x,y,w,h,raster_op=0x00CC0020):
     if pixels.monochrome:
         raw=mono_bitmap(pixels)
         info=BITMAPINFO(BITMAPINFOHEADER(40,pixels.width,-pixels.height,1,1,0,len(raw),0,0,2,2))
@@ -291,7 +294,7 @@ def draw_pixels(api,dc,pixels,x,y,w,h):
         info=BITMAPINFO(BITMAPINFOHEADER(40,pixels.width,-pixels.height,1,32,0,len(raw),0,0,0,0))
         api.SetStretchBltMode(dc,4)
     buf=C.create_string_buffer(raw)
-    result=api.StretchDIBits(dc,x,y,w,h,0,0,pixels.width,pixels.height,buf,C.byref(info),0,0x00CC0020)
+    result=api.StretchDIBits(dc,x,y,w,h,0,0,pixels.width,pixels.height,buf,C.byref(info),0,raster_op)
     if result in (0,-1):raise WindowsError('Image rendering failed.')
 
 
@@ -310,8 +313,67 @@ def print_fit(image_width,image_height,area_width,area_height,dpi_x,dpi_y):
     w=max(1,round(image_width*inches_per_pixel*dpi_x));h=max(1,round(image_height*inches_per_pixel*dpi_y))
     return ((area_width-w)//2,(area_height-h)//2,w,h)
 
-PRINT_STAGES={0:'Idle',1:'Check queue',2:'Open printer',3:'Load driver settings',4:'Validate driver settings',5:'Check paper dimensions',6:'Start print job',7:'Print pages',8:'Finish print job'}
-PRINT_REASONS={0:'No error recorded',1:'Printer queue is unavailable',2:'Invalid job',3:'Invalid driver settings size',4:'Driver settings could not be loaded',5:'Driver rejected settings',6:'Cannot create printer device context',7:'Driver returned invalid page dimensions',8:'Paper size does not match requested label',9:'Print submission failed or is uncertain',10:'Page printing failed or is uncertain',11:'Job completion failed or is uncertain',12:'Windows API failure'}
+
+@dataclass(frozen=True)
+class PrintArea:
+    physical_w:int
+    physical_h:int
+    width:int
+    height:int
+    offset_x:int
+    offset_y:int
+    dpi_x:int
+    dpi_y:int
+
+    @classmethod
+    def read(cls,api,dc):
+        area=cls(*(api.GetDeviceCaps(dc,index) for index in (110,111,8,10,112,113,88,90)))
+        if min(area.physical_w,area.physical_h,area.width,area.height,area.dpi_x,area.dpi_y)<=0 or min(area.offset_x,area.offset_y)<0:
+            raise WindowsError('The driver returned invalid printable dimensions.')
+        if area.offset_x+area.width>area.physical_w+1 or area.offset_y+area.height>area.physical_h+1:
+            raise WindowsError('The driver returned inconsistent printable margins.')
+        return area
+
+
+class LabelAreaError(ValueError):
+    pass
+
+
+def ink_bounds(image):
+    """Transient pixel bounds only; never persist label contents or bitmap data."""
+    left=image.width;top=image.height;right=bottom=0
+    for y in range(image.height):
+        for x in range(image.width):
+            offset=(y*image.width+x)*4;b,g,r=image.bgra[offset:offset+3]
+            if (299*r+587*g+114*b<128000 if image.monochrome else min(b,g,r)<255):
+                left=min(left,x);right=max(right,x+1);top=min(top,y);bottom=y+1
+    return (left,top,right,bottom) if right else None
+
+
+def actual_label_placement(image,paper,area):
+    """Keep the physical canvas at its requested size, accounting for hard margins.
+
+    Permit clipping of blank borders. Translate content only as far as needed
+    to keep every ink pixel printable; never silently shrink or crop the ink.
+    """
+    import math
+    target_w=round(paper[0]*area.dpi_x);target_h=round(paper[1]*area.dpi_y)
+    inner_x,inner_y,w,h=print_fit(image.width,image.height,target_w,target_h,area.dpi_x,area.dpi_y)
+    x=(area.physical_w-target_w)//2-area.offset_x+inner_x
+    y=(area.physical_h-target_h)//2-area.offset_y+inner_y
+    bounds=ink_bounds(image);shift_x=shift_y=0
+    if bounds:
+        left,top,right,bottom=bounds
+        left=math.floor(left*w/image.width);right=math.ceil(right*w/image.width)
+        top=math.floor(top*h/image.height);bottom=math.ceil(bottom*h/image.height)
+        if right-left>area.width or bottom-top>area.height:
+            raise LabelAreaError('The label content is larger than this printer can print at actual size.')
+        shifted_x=min(max(x,-left),area.width-right);shifted_y=min(max(y,-top),area.height-bottom)
+        shift_x=shifted_x-x;shift_y=shifted_y-y;x=shifted_x;y=shifted_y
+    return x,y,w,h,shift_x,shift_y
+
+PRINT_STAGES={0:'Idle',1:'Check queue',2:'Open printer',3:'Load driver settings',4:'Validate driver settings',5:'Check paper and printable area',6:'Start print job',7:'Print pages',8:'Finish print job'}
+PRINT_REASONS={0:'No error recorded',1:'Printer queue is unavailable',2:'Invalid job',3:'Invalid driver settings size',4:'Driver settings could not be loaded',5:'Driver rejected settings',6:'Cannot create printer device context',7:'Driver returned invalid page dimensions',8:'Paper size does not match requested label',9:'Print submission failed or is uncertain',10:'Page printing failed or is uncertain',11:'Job completion failed or is uncertain',12:'Windows API failure',13:'The 2 x 1 label content cannot fit this printer at actual size; review Print setup, or reduce the text/image size and keep it inside the printable area',14:'The printer driver did not accept 100 percent scaling for the 2 x 1 label'}
 
 def rotate_clockwise(image):
     data=bytearray(len(image.bgra));w=image.width;h=image.height
@@ -338,6 +400,9 @@ class Printer:
         text='Stage: '+PRINT_STAGES.get(stage,'Unknown')+'. '+PRINT_REASONS.get(code,'Windows API failure')+'.'
         if self.debug.get('expected_w') and self.debug.get('actual_w'):
             text+=' Expected %.2f x %.2f in; driver reports %.2f x %.2f in.' % tuple(self.debug[k]/100 for k in ('expected_w','expected_h','actual_w','actual_h'))
+        if self.debug.get('actual_size') and self.debug.get('printable_w') and min(self.debug.get('dpi_x',0),self.debug.get('dpi_y',0))>0:
+            text+=' Printable area %.2f x %.2f in.' % (self.debug['printable_w']/self.debug['dpi_x'],self.debug['printable_h']/self.debug['dpi_y'])
+        if code==14:text+=' Driver scale: '+str(self.debug.get('scale_percent',0))+' percent.'
         if self.debug.get('os_error'):text+=' Windows error '+str(self.debug['os_error'])+'.'
         return text+' See Settings > Help & diagnostics > View print debug log.'
     def properties(self,name,owner=0):
@@ -355,6 +420,7 @@ class Printer:
         finally:self.api.ClosePrinter(handle)
     def submit(self,name,images,copies,paper=None):
         self.submission_started=False;self.debug={'stage':1,'code':0,'custom_attempt':0,'rotated':0}
+        actual_size=paper is not None and tuple(sorted(paper))==(1,2)
         dc=None;handle=C.c_void_p();opened=False;begun=False
         try:
             if name not in self.api.printers():raise self.failure(1)
@@ -376,11 +442,15 @@ class Printer:
             # Actual DC dimensions decide whether custom stock is needed.
             mode=C.cast(buf,C.POINTER(DEVMODE)).contents
             mode.fields |= 0x100;mode.copies=1
+            # Normalize an advertised public scale field; do not add unsupported driver fields.
+            if actual_size and mode.fields&0x10:mode.scale=100
             match=None
             for attempt in range(2):
                 self.debug['stage']=4
                 if self.api.DocumentPropertiesW(None,handle,name,buf,buf,10)!=1:raise self.failure(5)
                 mode=C.cast(buf,C.POINTER(DEVMODE)).contents
+                self.debug['scale_percent']=int(mode.scale) if mode.fields&0x10 else 100
+                if actual_size and mode.fields&0x10 and mode.scale!=100:raise self.failure(14)
                 self.debug.update(orientation=int(mode.orientation),paper_id=int(mode.paper),dm_width=int(mode.width),dm_length=int(mode.length))
                 dc=self.api.CreateDCW('WINSPOOL',name,None,buf)
                 if not dc:raise self.failure(6)
@@ -397,22 +467,40 @@ class Printer:
                 self.api.DeleteDC(dc);dc=None
                 # Only request custom stock if the current driver stock truly differs.
                 self.debug['custom_attempt']=1
-                w,h=paper;mode.fields |= 1|2|4|8
-                mode.orientation=2 if w>h else 1;mode.paper=256
+                w,h=paper;mode.fields=(mode.fields|1|4|8)&~(2|0x10000);mode.form=''
+                mode.orientation=2 if w>h else 1;mode.paper=0
                 mode.width=round(min(w,h)*254);mode.length=round(max(w,h)*254)
             self.debug['rotated']=int(match=='rotated')
-            output=(rotate_clockwise(image) for image in images) if match=='rotated' else images
+            def output_pages():
+                for image in images:yield rotate_clockwise(image) if match=='rotated' else image
+            placements=[];area=None
+            self.debug['actual_size']=int(actual_size)
+            if actual_size:
+                try:area=PrintArea.read(self.api,dc)
+                except WindowsError:raise self.failure(7) from None
+                self.debug.update(physical_px_w=area.physical_w,physical_px_h=area.physical_h,printable_w=area.width,printable_h=area.height,offset_x=area.offset_x,offset_y=area.offset_y)
+                oriented_paper=tuple(reversed(paper)) if match=='rotated' else paper
+                for image in output_pages():
+                    self.debug.update(source_w=image.width,source_h=image.height)
+                    try:placements.append(actual_label_placement(image,oriented_paper,area))
+                    except LabelAreaError:raise self.failure(13) from None
+                if len(placements)!=len(images):raise self.failure(2)
             self.api.ClosePrinter(handle);opened=False
             info=DOCINFO(C.sizeof(DOCINFO),'Label Suite',None,None,0)
             self.debug['stage']=6;self.submission_started=True
             if self.api.StartDocW(dc,C.byref(info))<=0:raise self.failure(9)
             begun=True;self.debug['stage']=7
-            for image in output:
+            for index,image in enumerate(output_pages()):
                 for _ in range(copies):
                     if self.api.StartPage(dc)<=0:raise self.failure(10)
                     width=self.api.GetDeviceCaps(dc,8);height=self.api.GetDeviceCaps(dc,10)
                     if min(width,height)<=0:raise self.failure(7)
-                    x,y,w,h=print_fit(image.width,image.height,width,height,dx,dy)
+                    if actual_size:
+                        if (width,height)!=(area.width,area.height) or index>=len(placements):raise self.failure(7)
+                        x,y,w,h,shift_x,shift_y=placements[index]
+                        self.debug.update(shift_x=shift_x,shift_y=shift_y)
+                    else:x,y,w,h=print_fit(image.width,image.height,width,height,dx,dy)
+                    self.debug.update(source_w=image.width,source_h=image.height,dest_x=x,dest_y=y,dest_w=w,dest_h=h)
                     draw_pixels(self.api,dc,image,x,y,w,h)
                     if self.api.EndPage(dc)<=0:raise self.failure(10)
             self.debug['stage']=8

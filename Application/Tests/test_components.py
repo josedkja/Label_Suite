@@ -40,3 +40,58 @@ class Components(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             root=Path(folder);self.source(root);stage_components(root,{'suite':True,'publisher':False})
             with self.assertRaises(ValueError):stage_components(root,{'suite':True,'publisher':True})
+
+class SettingsPublisherVisibility(unittest.TestCase):
+    def test_tab_requires_installed_components_and_files(self):
+        from label_suite.components import publisher_in_settings
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d)
+            Components().source(root)
+            self.assertFalse(publisher_in_settings(root))
+            for suite,publisher in [(True,False),(False,True),(True,True)]:
+                (root/'COMPONENTS.json').write_text(json.dumps(dict(suite=suite,publisher=publisher)))
+                self.assertEqual(publisher_in_settings(root),suite and publisher)
+            (root/'publisher.pyw').unlink()
+            self.assertFalse(publisher_in_settings(root))
+
+    def test_update_waits_for_publisher(self):
+        from label_suite.update_ui import UpdatePanel
+        from unittest.mock import MagicMock
+        panel=MagicMock()
+        panel.suite.publisher_panel.busy=True
+        UpdatePanel.handoff(panel)
+        panel.worker.assert_not_called()
+        panel.apply.configure.assert_called_with(state='normal')
+
+class PrivacyBoundaries(unittest.TestCase):
+    def test_queue_references_do_not_store_device_names(self):
+        from label_suite.security import private_defaults,restore_defaults
+        queue='Example device'
+        settings={'printers':{'Visitor':queue},'designer_printers':{'Letter':queue}}
+        protected=private_defaults(settings)
+        self.assertNotIn(queue,json.dumps(protected))
+        self.assertEqual(restore_defaults(protected,[queue]),settings)
+        self.assertEqual(restore_defaults(protected,[])['printers']['Visitor'],'')
+
+    def test_sensitive_source_is_rejected(self):
+        from label_suite.release_policy import screen_source
+        for sample in (b'person'+b'@private.invalid',b'.'.join([b'192',b'168',b'1',b'10']),
+                       b'DESKTOP-'+b'ABC123',b'C:'+bytes([92])+b'Users'+bytes([92])+b'test'+bytes([92])):
+            with self.assertRaises(ValueError):screen_source(sample)
+
+    def test_inventory_record_contains_only_local_fields(self):
+        from label_suite.security import inventory_append
+        with tempfile.TemporaryDirectory() as folder:
+            path=Path(folder)/'inventory.jsonl'
+            inventory_append(path,'EXAMPLE','',2,'')
+            self.assertEqual(set(json.loads(path.read_text())),{'time','serial','copies'})
+
+    def test_layout_migration_never_replaces_newer_user_copy(self):
+        from label_suite import saved_layouts as layouts,qr_layout
+        with tempfile.TemporaryDirectory() as folder:
+            previous=Path(folder)/'previous';user=Path(folder)/'user'
+            layouts.save(previous,'Example','2 x 1 in',1,qr_layout.defaults('2 x 1 in'))
+            self.assertEqual(layouts.preserve(previous,user,replace=False),1)
+            layouts.save(user,'Example','2 x 1 in',2,qr_layout.defaults('2 x 1 in',2))
+            self.assertEqual(layouts.preserve(previous,user,replace=False),0)
+            self.assertEqual(layouts.catalog(user)[0][2],2)

@@ -185,7 +185,8 @@ def install(root, notify=lambda text:None, progress=lambda value:None, component
             initial=local(destination/'INSTALL-ID')
             initial_id=initial.read_text(encoding='ascii').strip() if initial.is_file() and initial.stat().st_size<=4096 else None
             pending={'version':VERSION,'token':uuid.uuid4().hex,'initial_id':initial_id,'state':'installing'}
-            atomic_bytes(data_path('PendingInstall.json'),json.dumps(pending).encode())
+            from .maintenance import install_transaction
+            shutdown.enter_context(install_transaction(destination,pending))
             phase=6;event(log,'install_phase',phase=phase)
             shutdown.enter_context(closed_application(api,destination,notify))
             if destination.exists():
@@ -201,7 +202,9 @@ def install(root, notify=lambda text:None, progress=lambda value:None, component
                     folder=known(kind)
                     if kind=='programs':folder=local(folder/'DKJA')
                     folder.mkdir(parents=True,exist_ok=True);folders.append(folder)
-                except (OSError,ValueError):event(log,'install_phase',phase=10)
+                except (OSError,ValueError):
+                    event(log,'install_phase',phase=10)
+                    notify('Needs attention: a Desktop or Start menu shortcut location is unavailable. The application can still be launched from the installer.')
             paths=[]
             for f in folders:
                 paths.extend(local(f/n) for n in ('Label Suite.lnk','Label Suite Publisher.lnk','DKJA Label Suite.lnk','Uninstall Label Suite.lnk'))
@@ -221,7 +224,10 @@ def install(root, notify=lambda text:None, progress=lambda value:None, component
             notify('Applying the selected application components…');stage_components(stage,components);verify_package(stage)
             from .saved_layouts import preserve
             notify('Preserving saved layouts…')
-            preserve(data_path('RetainedLayouts'),stage);preserve(destination,stage)
+            # Migrate once, retaining any newer user-edited copy.
+            user_layouts=data_path('UserFiles')
+            preserve(destination,user_layouts,replace=False)
+            preserve(data_path('RetainedLayouts'),user_layouts,replace=False)
             phase=7;event(log,'install_phase',phase=phase);progress(85)
             with nullcontext():  # App lock is already held by shutdown until setup finishes.
                 def apply():

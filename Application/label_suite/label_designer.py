@@ -1,5 +1,6 @@
 """Local slide-style label document. Only text, geometry and monochrome images."""
 from dataclasses import dataclass,replace
+from contextlib import nullcontext
 import math
 import unicodedata
 from .windows import Pixels,Surface,print_fit
@@ -37,11 +38,14 @@ class Item:
     valign:str='middle'
     auto_fit:bool=True
     image:Pixels|None=None
+    rotation:int=0
 
     @property
     def name(self):return ('Text ' if self.kind=='text' else 'Image ')+str(self.uid)
 
     def validate(self):
+        if type(self.rotation) is not int or self.rotation not in (0,90,180,270):
+            raise ValueError('Choose a quarter-turn rotation.')
         if type(self.uid) is not int or not 1<=self.uid<=1_000_000_000 or self.kind not in ('text','image'):raise ValueError('Invalid design object.')
         if any(type(v) not in (int,float) or not 0<=v<=1 or not math.isfinite(v) for v in (self.x,self.y,self.w,self.h)) or min(self.w,self.h)<=0 or self.x+self.w>1.000001 or self.y+self.h>1.000001:raise ValueError('Keep every object inside the label.')
         if self.kind=='text':
@@ -103,18 +107,40 @@ def fit_content(api,stock,item):
     validate(stock,[item]);(width,height),dpi=STOCKS[stock]
     if item.kind=='image':
         _,_,w,h=rect(item,stock)
-        _,_,w,h=print_fit(item.image.width,item.image.height,w,h,1,1)
+        iw,ih=item.image.width,item.image.height
+        if item.rotation%180:iw,ih=ih,iw
+        _,_,w,h=print_fit(iw,ih,w,h,1,1)
         result=replace(item,w=w/width,h=h/height)
     else:
         # Measure on a tiny surface: the font metrics do not depend on bitmap size.
+        limit_w,limit_h=(height,width) if item.rotation%180 else (width,height)
         with Surface(api,1,1) as surface:
             for font in range(item.font,5,-1):
-                w,h=surface.measure_text(item.text if item.text.strip() else ' ',width-6,round(font*dpi/72),item.bold)
+                w,h=surface.measure_text(item.text if item.text.strip() else ' ',limit_w-6,round(font*dpi/72),item.bold)
                 w=max(w,18) if not item.text.strip() else w
-                if w+6<=width and h+6<=height:break
+                if w+6<=limit_w and h+6<=limit_h:break
             else:raise ValueError(item.name+' is too large for this label. Shorten its text or choose a larger label size.')
+        if item.rotation%180:w,h=h,w
         result=replace(item,w=(w+6)/width,h=(h+6)/height,font=font)
     return replace(result,x=min(result.x,1-result.w),y=min(result.y,1-result.h)).validate()
+
+
+def rotate_item(api,stock,item,degrees):
+    if degrees not in (-90,90):raise ValueError('Choose a quarter turn.')
+    width,height=STOCKS[stock][0]
+    w=item.h*height/width
+    h=item.w*width/height
+    scale=min(1,1/w,1/h)
+    turned=replace(item,x=0,y=0,w=min(1,w*scale),h=min(1,h*scale),
+                   rotation=(item.rotation+degrees)%360)
+    turned=fit_content(api,stock,turned)
+    return moved(turned,item.x+(item.w-turned.w)/2,item.y+(item.h-turned.h)/2)
+
+
+def turned_pixels(image,degrees):
+    for _ in range(degrees//90):
+        image=image.rotate()
+    return image
 
 
 def scale_content(api,stock,item,factor):
@@ -182,13 +208,19 @@ def render(api,stock,items,partial=False):
         for item in items:
             x,y,w,h=rect(item,stock)
             if item.kind=='image':
-                ox,oy,iw,ih=print_fit(item.image.width,item.image.height,w,h,1,1);surface.image(item.image,x+ox,y+oy,iw,ih);drawn+=1;continue
+                source=turned_pixels(item.image,item.rotation)
+                ox,oy,iw,ih=print_fit(source.width,source.height,w,h,1,1);surface.image(source,x+ox,y+oy,iw,ih);drawn+=1;continue
             if not item.text.strip():continue
-            pixels=round(item.font*dpi/72);minimum=round(6*dpi/72);fits=False
-            for size in (range(pixels,minimum-1,-1) if item.auto_fit else (pixels,)):
-                try:surface.text(item.text,x+3,y+3,max(1,w-6),max(1,h-6),size,item.bold,align=item.align,valign=item.valign,wrap=True,smooth=False,fit=False)
-                except ValueError:continue
-                fits=True;drawn+=1;break
+            tw,th=(h,w) if item.rotation%180 else (w,h)
+            tx,ty=(0,0) if item.rotation else (x,y)
+            with Surface(api,tw,th) if item.rotation else nullcontext(surface) as target:
+                pixels=round(item.font*dpi/72);minimum=round(6*dpi/72);fits=False
+                for size in (range(pixels,minimum-1,-1) if item.auto_fit else (pixels,)):
+                    try:target.text(item.text,tx+3,ty+3,max(1,tw-6),max(1,th-6),size,item.bold,align=item.align,valign=item.valign,wrap=True,smooth=False,fit=False)
+                    except ValueError:continue
+                    fits=True;drawn+=1;break
+                if fits and item.rotation:
+                    surface.ink(turned_pixels(target.pixels(),item.rotation),x,y,w,h)
             if not fits and not partial:raise ValueError(item.name+' does not fit. Enlarge its box, reduce the font or enable Auto fit.')
         if not drawn and not partial:raise ValueError('Add text or paste an image to print.')
         image=surface.pixels()

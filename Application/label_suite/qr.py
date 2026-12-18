@@ -8,7 +8,8 @@ import zlib
 from .vendor.qrencoder import QRCode,QR8bitByte,QRECI,QRErrorCorrectLevel,QRRSBlock
 from .windows import Pixels, Surface
 
-MAX_URL_BYTES=2048
+MAX_PAYLOAD_BYTES=2048
+MAX_URL_BYTES=MAX_PAYLOAD_BYTES
 QUIET=4
 STOCKS={'2 x 1 in':((2,1),(406,203)),'3.4 x 2.3 in':((3.4,2.3),(1020,690)),'4 x 6 in':((4,6),(812,1218)),'Printer default':(None,(600,600))}
 
@@ -39,23 +40,40 @@ def normalize_url(value):
     return value
 
 
+def text_payload(value):
+    """Literal UTF-8 text: validate without URL detection or whitespace rewriting."""
+    if not isinstance(value,str) or not value.strip():raise ValueError('Enter text for the QR code.')
+    if len(value)>MAX_PAYLOAD_BYTES:raise ValueError('Text exceeds the 2,048-byte UTF-8 limit.')
+    if any(unicodedata.category(c) in ('Cc','Cs') and c not in '\r\n\t' for c in value):
+        raise ValueError('Use printable text, tabs and line breaks.')
+    if len(value.encode('utf-8'))>MAX_PAYLOAD_BYTES:raise ValueError('Text exceeds the 2,048-byte UTF-8 limit.')
+    return value
+
+
+def generate_text(value):
+    return generate_payload(text_payload(value))
+
+
 def generate(value):
     return generate_payload(normalize_url(value))
 
 def generate_payload(url):
-    if not isinstance(url,str) or not url or len(url.encode("utf-8"))>MAX_URL_BYTES:raise ValueError("QR data is empty or too long.")
-    payload=url.encode('utf-8');selected=None
+    if not isinstance(url,str) or not url or len(url)>MAX_PAYLOAD_BYTES:raise ValueError('QR data is empty or too long.')
+    try:payload=url.encode('utf-8')
+    except UnicodeError:raise ValueError('QR data must contain valid Unicode text.') from None
+    if len(payload)>MAX_PAYLOAD_BYTES:raise ValueError('QR data is empty or too long.')
+    selected=None
     # Count ECI bits explicitly: the inherited auto-selector omits its payload.
     for candidate in range(1,41):
         capacity=sum(block.dataCount for block in QRRSBlock.getRSBlocks(candidate,QRErrorCorrectLevel.M))*8
         needed=12+4+(8 if candidate<10 else 16)+len(payload)*8
         if needed<=capacity:selected=candidate;break
-    if selected is None:raise ValueError('This URL is too long for a QR code.')
+    if selected is None:raise ValueError('This data is too long for a QR code.')
     code=QRCode(selected,QRErrorCorrectLevel.M)
     code.addData(QRECI(26))  # Explicit UTF-8; preserve international paths.
     code.addData(QR8bitByte(url.encode('utf-8')))
     try:code.make()
-    except Exception:raise ValueError('This URL could not fit in a QR code. Shorten it and retry.') from None
+    except Exception:raise ValueError('This data could not fit in a QR code. Shorten it and retry.') from None
     modules=tuple(tuple(bool(c) for c in row) for row in code.modules)
     return QRResult(url,modules)
 

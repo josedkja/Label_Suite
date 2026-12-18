@@ -7,7 +7,7 @@ from label_suite import CATEGORIES
 from label_suite.category_ui import CategoryDraft
 from label_suite.app import Suite
 from label_suite.model import InputError,visible_categories
-from label_suite.security import load_settings,save_settings
+from label_suite.security import restore_defaults,load_settings,save_settings
 
 class CombinedSettings(unittest.TestCase):
     def test_reorder_hidden_category_preserves_visibility_and_printer(self):
@@ -30,7 +30,7 @@ class CombinedSettings(unittest.TestCase):
             path=Path(folder)/'settings.json';settings=load_settings(path);settings['enabled']['Visitor']=False;settings['printers']['QR Generator']='Brother'
             ui=SimpleNamespace(settings=settings,settings_file=path,logs=Path(folder)/'logs',root=Mock())
             Suite.remember_stock(ui,'QR Generator','3.4 x 2.3 in');Suite.remember_stock(ui,'Shipping Label','A4')
-            loaded=load_settings(path);self.assertEqual(loaded['stocks'],{'QR Generator':'3.4 x 2.3 in','Shipping Label':'A4'});self.assertFalse(loaded['enabled']['Visitor']);self.assertEqual(loaded['printers']['QR Generator'],'Brother')
+            loaded=restore_defaults(load_settings(path),['Brother']);self.assertEqual(loaded['stocks'],{'QR Generator':'3.4 x 2.3 in','Shipping Label':'A4'});self.assertFalse(loaded['enabled']['Visitor']);self.assertEqual(loaded['printers']['QR Generator'],'Brother')
             draft=CategoryDraft(loaded);draft.move('QR Generator',0);save_settings(path,{**loaded,**draft.snapshot()})
             self.assertEqual(load_settings(path)['stocks'],loaded['stocks'])
     def test_invalid_stock_defaults_and_legacy_settings(self):

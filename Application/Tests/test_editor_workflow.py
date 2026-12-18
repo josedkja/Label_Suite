@@ -79,7 +79,7 @@ class LayoutLibrary(unittest.TestCase):
             (root/'Layouts/QR/One.json').write_bytes(b'x'*(q.MAX_TEMPLATE+1))
             with self.assertRaises(ValueError):saved.catalog(root)
         with tempfile.TemporaryDirectory() as folder:
-            root=Path(folder);(root/'Layouts').symlink_to(root,target_is_directory=True)
+            root=Path(folder);test_updates.directory_link(root/'Layouts')
             with self.assertRaises(ValueError):saved.user_files(root)
     def test_installed_verification_exempts_only_bounded_layout_data(self):
         with tempfile.TemporaryDirectory() as folder:

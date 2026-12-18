@@ -5,7 +5,7 @@ from pathlib import Path
 import re
 import shutil
 import time
-from .security import local,tree,data_path,known,atomic_bytes,event
+from .security import local,tree,data_path,known,atomic_bytes,event,bounded_json
 from . import VERSION
 from .windows import API,Mutex
 
@@ -79,7 +79,7 @@ def adopt_verified(base):
         try:
             with local(package/'MANIFEST.json').open('rb') as stream:raw=stream.read(4*1024*1024+1)
             if len(raw)>4*1024*1024:continue
-            verify_application(package,json.loads(raw)['version']);mark(package)
+            verify_application(package,bounded_json(raw,limit=4*1024*1024)['version']);mark(package)
         except (OSError,ValueError,KeyError,TypeError):continue
 
 
@@ -90,11 +90,53 @@ def read_small(path,limit=4096):
     if len(raw)>limit:raise ValueError('Metadata exceeds limit.')
     return raw
 
+def pending_matches(path,token):
+    try:
+        value=bounded_json(read_small(path))
+        return isinstance(value,dict) and value.get('token')==token
+    except (OSError,ValueError,TypeError):return False
+
+def reconcile_failed_install(package,pending,uncertain=False):
+    """Called under SETUP_LOCK; modify only this transaction's pending marker."""
+    from .updates import verify_application
+    path=data_path('PendingInstall.json')
+    if not pending_matches(path,pending['token']):return False
+    if uncertain:
+        record=dict(pending,state='failed_uncertain')
+    else:
+        try:
+            if not package.exists() and pending['initial_id'] is None:
+                path.unlink();return True
+            identity=read_small(package/'INSTALL-ID').decode('ascii').strip()
+            if not re.fullmatch('[a-f0-9]{32}',identity):raise ValueError('Invalid installation ID.')
+            manifest=bounded_json(read_small(package/'MANIFEST.json',4*1024*1024),limit=4*1024*1024)
+            verify_application(package,manifest['version'],allow_layouts=True)
+            if identity==pending['initial_id']:
+                # Full old payload was restored, and metadata rollback succeeded.
+                path.unlink();return True
+            if manifest['version']!=pending['version']:raise ValueError('Unexpected committed version.')
+            record=dict(pending,state='committed',committed_id=identity)
+        except (OSError,ValueError,KeyError,TypeError):record=dict(pending,state='failed_uncertain')
+    if pending_matches(path,pending['token']):atomic_bytes(path,json.dumps(record).encode())
+    return False
+
+@contextmanager
+def install_transaction(package,pending):
+    """The surrounding setup mutex must remain held through error reconciliation."""
+    from .deployment import RollbackUncertain
+    atomic_bytes(data_path('PendingInstall.json'),json.dumps(pending).encode())
+    try:yield
+    except BaseException as exc:
+        try:reconcile_failed_install(package,pending,isinstance(exc,RollbackUncertain))
+        except (OSError,ValueError,TypeError):pass  # Keep the original failure and recovery.
+        raise
+
+
 def healthy_install():
     try:
         if data_path('PendingInstall.json').exists():return False
         root=installed_root();identity=read_small(root/'INSTALL-ID').decode('ascii').strip()
-        record=json.loads(read_small(data_path('VerifiedInstall.json')))
+        record=bounded_json(read_small(data_path('VerifiedInstall.json')))
         return re.fullmatch('[a-f0-9]{32}',identity) is not None and isinstance(record,dict) and record=={'version':VERSION,'install_id':identity}
     except (OSError,ValueError,TypeError):return False
 
@@ -115,8 +157,8 @@ def confirm_install(package):
         pending_path=data_path('PendingInstall.json')
         if pending_path.exists():
             try:
-                pending=json.loads(read_small(pending_path))
-                if isinstance(pending,dict) and pending.get('version')==VERSION and re.fullmatch('[a-f0-9]{32}',pending.get('token','')) and (pending.get('committed_id')==identity or 'initial_id' in pending and pending['initial_id']!=identity):pending_path.unlink()
+                pending=bounded_json(read_small(pending_path))
+                if isinstance(pending,dict) and pending.get('state') in ('installing','committed') and pending.get('version')==VERSION and re.fullmatch('[a-f0-9]{32}',pending.get('token','')) and (pending.get('committed_id')==identity or 'initial_id' in pending and pending['initial_id']!=identity):pending_path.unlink()
             except (OSError,ValueError,TypeError):pass
         return True
     finally:
@@ -127,7 +169,7 @@ def completed_update(folder):
     from .updates import version
     try:
         package=folder/'Package/Label-Suite/Application'
-        manifest=json.loads(read_small(package/'MANIFEST.json',4*1024*1024))
+        manifest=bounded_json(read_small(package/'MANIFEST.json',4*1024*1024),limit=4*1024*1024)
         return version(manifest['version'])<=version(VERSION)
     except (OSError,ValueError,KeyError,TypeError):return False
 
@@ -148,7 +190,7 @@ def clear_previous_folders(api):
         try:
             path=local(path)
             if runtime_busy(path):continue
-            obj=json.loads(read_small(path/'MANIFEST.json',4*1024*1024));verify_application(path,obj['version'],allow_layouts=True)
+            obj=bounded_json(read_small(path/'MANIFEST.json',4*1024*1024),limit=4*1024*1024);verify_application(path,obj['version'],allow_layouts=True)
             lock=Mutex(api,SETUP_LOCK)
             try:
                 if lock.acquire(0) and healthy_install() and not runtime_busy(path):shutil.rmtree(tree(path))
@@ -182,7 +224,7 @@ def maintain():
                     marker=data_path('Recovery/previous.json')
                     if marker.is_file():
                         try:
-                            obj=json.loads(read_small(marker));target=local(obj['folder'])
+                            obj=bounded_json(read_small(marker));target=local(obj['folder'])
                             if target.parent.parent==data_path('Recovery') and not target.exists():marker.unlink()
                         except (OSError,ValueError,KeyError,TypeError):pass
             finally:pointer_lock.close()

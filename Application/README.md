@@ -1,35 +1,37 @@
-# Label Suite — Python 3.0.40
+# Label Suite — Python 3.0.49
 
-Complete Windows x64 package with Python 3.14.10, Tcl/Tk, icons, source and optional Maintainer Publisher.
-
-## Install or update
-
-Extract the entire ZIP to a local folder and run **Label_Suite_Installer.cmd**. Choose **Install**, **Repair/Update**, or **Remove**. Maintainer Publisher starts unchecked; existing installed components are retained during repair/update. Run Label Suite is available when installed. Setup is per-user and requests no administrator elevation. Printer drivers must already be installed.
-
-Do not run from inside the ZIP. GitHub's generated source archive does not include Runtime and cannot install the suite.
-
-## This release
-
-**3.0.40:** Label Designer puts Layout / Save / Load at the top right of the preview. Size −/+ and Undo / Clear label sit together at the lower right. Measured control groups stay in one row when they fit and wrap compactly in smaller windows, without changing the preview card width. The Designer preview hides routine review and size/DPI legends; validation still blocks incomplete prints and Check required info explains what is missing.
-
-Restored the Label Designer arrow pad and center button. Movement and alignment controls use equal-size icon buttons; navy blocks and blue guide lines identify each alignment action in both Label Designer and QR Generator. Label Designer now saves a separate printer for each label size in Settings → Categories & printers.
-
-Designer selection boxes automatically fit text and image content. Text/font/bold edits refit immediately; size handles and Size −/+ scale the content. Existing saved designs refit on load.
-
-**Label Designer** replaces the single-block 2×1 editor with a slide-style canvas. Add separate text boxes, paste text or screenshots, open local images, select objects from the canvas or list, drag and resize using handles, adjust each text box independently, duplicate/delete, change front/back order and Undo. Arrow keys move the selected object; Shift+arrow moves ten pixels. Print uses the same monochrome design frame shown in preview, without selection guides.
-
-Formats: **2×1**, **3.4×2.3** and **4×6 inches**. Changing size preserves relative object positions where possible and refits objects within the new label. The old editor's category order, enabled state and printer default migrate to Label Designer.
-
-Save layout stores the complete design—including text, embedded monochrome images, formatting, geometry and label size—locally under Layouts/Designer. Load layout shows named saved designs. Repair/update retains them; removal copies them to retained user data for later installation. Saved design files are excluded from Publisher source/release uploads. Unsaved designs stay only in memory.
+**Complete offline Windows x64 bundle: Python 3.14.11 and Tcl/Tk are included.**
+Extract the entire ZIP to a local drive and run Label_Suite_Installer.cmd.
+Target PCs do not need a separate Python installation. Windows native tests
+and physical printer acceptance remain required.
 
 ## Features implemented
 
+**Privacy**. Keep real student names, student email addresses, serials,
+workstation names, IP addresses and printer ZIPs out of source and releases.
+Use synthetic tests only. School branding and the public release destination
+are intentional. Printer Kit does not write activity logs. Windows itself
+manages print queues and spool jobs. Explicit printer exports contain network
+configuration and driver-private settings. Keep them private. The automatic
+source scan is an additional check, not a guarantee against arbitrary names
+or identifiers. Always review release contents before publishing.
+
+**3.0.49** adds Settings > Publisher on computers with both components
+selected in the installer. The same publishing password, ZIP validation
+and final confirmation apply in Settings and in the standalone Publisher.
+Selecting Save settings never publishes a release.
+
+**3.0.48** adds Printer Kit under Settings. Export selected printer settings
+and drivers, or import a trusted ZIP. Windows prompts for elevation for
+driver export and installation. Close Printer Kit before updating. The
+Label Suite updater covers both tools. See label_suite/printer_kit/Guide.txt.
+
 - Student Device: separate/scanned fields, combined name/email paste, synchronized text and print preview.
-- Docu Cam: serial barcode and location, retained inputs and local operational inventory.
+- Docu Cam: serial barcode and location, local inventory of serials, timestamps and copy counts only.
 - Mailing Address: single labels or local CSV/XLSX batches, automatic recognized-column matching, worksheet choice, family names, editable addresses and batch printing.
 - Visitor: individual/batch names and label preview.
 - Shipping Label: paste a screenshot or open a local image; rotation and remembered paper size.
-- QR Generator: one/two independent Website or Wi-Fi codes, purpose/free-text Date, show/hide password, draggable layout, explicit item selection, box/font controls, group movement and saved geometry templates. QR size is remembered.
+- QR Generator: one/two independent Website, Wi-Fi or Text codes, purpose/free-text Date, show/hide password, draggable layout, explicit item selection, box/font controls, group movement and saved geometry templates. QR size is remembered.
 - Label Designer: independent text/image objects, multiple common label formats, canvas resizing, layering, Undo, complete saved layouts and live preview.
 
 QR URLs are never fetched. Wi-Fi credentials are encoded into exported/printed QR codes and remain readable by anyone with those codes. They are not stored in geometry templates or diagnostics. Layout templates save only geometry, fonts, paper size and QR count.
@@ -48,7 +50,7 @@ Shipping Label, QR Generator and Label Designer also keep their in-category size
 
 Recovery files are temporary protection during installation, not a permanent version archive. Once the new installed application starts and passes full file verification, managed old recovery copies, completed update packages and verified previous-version folders are removed. In-use runtimes and newer/uncompleted downloads are protected. Failed/unverified installations retain recovery. Locked cleanup targets are retried later. User-downloaded ZIPs outside managed application folders are not deleted.
 
-Settings, print inventory, publishing credentials, exported labels and saved layouts are never cleanup targets. Uninstall retains user data and does not revoke the saved GitHub token. Before deleting the installation it copies saved layouts into the per-user RetainedLayouts folder; a later installation restores them. Installed layouts are under `%LOCALAPPDATA%\Programs\DKJA\Label Suite\Layouts` in QR and Designer subfolders. Retained copies are under `%LOCALAPPDATA%\DKJALabelSuite\RetainedLayouts\Layouts`. Designer layouts contain their saved text and images; QR templates remain geometry-only.
+Saved designs are stored in %LOCALAPPDATA%\DKJALabelSuite\UserFiles\Layouts outside the installed software. Existing same-name files take precedence during migration. Uninstall does not revoke publishing tokens or erase historical inventory.
 
 ## Publishing
 

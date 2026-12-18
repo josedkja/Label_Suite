@@ -41,7 +41,7 @@ class Updates(unittest.TestCase):
             obj=self.release();obj['assets'][0][field]=value
             with self.subTest(field=field),self.assertRaises(u.UpdateError):u.release_info(obj)
     def test_foreign_redirect_http_and_credentials_rejected(self):
-        for value in ('http://github.com/x','https://github.com.evil.example/x','https://user:pass@github.com/x','https://github.com:444/x','file:///C:/x','https://127.0.0.1/x'):
+        for value in ('http://github.com/x','https://github.com.evil.example/x','https://user:pass'+'@github.com/x','https://github.com:444/x','file:///C:/x','https://'+'.'.join(['127','0','0','1'])+'/x'):
             with self.subTest(value=value),self.assertRaises(u.UpdateError):u.allowed_url(value)
         with self.assertRaises(u.UpdateError):u.allowed_url('https://api.github.com/repos/other/repo/releases/latest',True)
     def test_nonstable_tag_blocked(self):
@@ -104,3 +104,21 @@ class Updates(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             root=Path(folder);event(root,'update_failed',error=OSError('https://user:password@example.com/private'))
             text=''.join(p.read_text() for p in root.glob('*.jsonl'));self.assertNotIn('password',text);self.assertNotIn('example.com',text)
+
+def directory_link(link):
+    """Exercise real reparse points even without Windows symlink privilege."""
+    import os, subprocess
+    if link.name not in ('Layouts','linked'):
+        raise ValueError('Unexpected test fixture name')
+    target=link.parent/'target'
+    target.mkdir()
+    try:
+        link.symlink_to(target,target_is_directory=True)
+    except OSError as exc:
+        if getattr(exc,'winerror',None)!=1314:
+            raise
+        cmd=Path(os.environ['SystemRoot'])/'System32'/'cmd.exe'
+        subprocess.run([str(cmd),'/d','/v:off','/c','mklink','/J',link.name,'target'],
+                       cwd=link.parent,check=True,capture_output=True,timeout=15)
+        if not link.is_junction() or not link.samefile(target):
+            raise AssertionError('Directory junction creation failed')

@@ -16,14 +16,22 @@ Choose the same correct queue inside Label Suite, especially if Windows lists du
 PRINTING STILL FAILS?
 Confirm the printer is online and the roll is loaded, then test from Brother software using the same queue and stock. Review Print setup in Label Suite. Check queue/output before retrying after an uncertain submission. Settings > Help & diagnostics > View print debug log shows stage, reason, requested/reported size, DPI and numeric driver values. Export redacted diagnostics includes those records. No label text, Wi-Fi credentials, queue names or IP addresses are included.
 
+2 X 1 LABEL SIZE OR POSITION
+After replacing a printer, fully close and reopen Label Suite, select its current installed queue, and use Print setup to match the physical 2 x 1 inch roll and the printer model/resolution. A 1 x 2 portrait driver layout is accepted and the image is rotated for that page. The app cannot correct a queue/driver configured for a different physical printer resolution.
+
+Explicit 2 x 1 jobs print at the requested physical size and 100% Windows scaling. Hardware margins are accounted for; the app does not shrink the whole label to fill the printable area. Small placement adjustments keep content inside those margins. If the content is too large for the printable area, the job is blocked before submission. Review the label stock and driver settings; in Label Designer, move/reduce the text or image if necessary. Settings > Help & diagnostics > View print debug log reports numerical DPI, paper/printable sizes, hard margins, source/destination size, scale and placement shifts. It does not include label contents or printer names.
+
 DEFAULT PRINTERS
-When a category has no default, its first manually selected installed printer is saved automatically. Later selections do not replace the saved default. Change or clear defaults in Settings > Default printers. A saved unavailable queue is not replaced automatically.
+When a category has no default, its first manually selected installed printer is saved automatically. Later selections do not replace the saved default. Change or clear defaults in Settings > Categories & printers. A saved unavailable queue is not replaced automatically.
 
 WEBSITE QR CODES
 Enter example.com without a prefix and https:// is added internally before encoding. An explicit http:// or https:// address is preserved.
 
+TEXT QR CODES
+Choose Text and type or paste the content into the Text field. Spaces, tabs and line breaks are preserved; nothing is added or fetched. Text supports Unicode up to 2,048 UTF-8 bytes. Each of two QR codes can use a different type and independent content. Text stays in memory; QR layout templates save positions and formatting only.
+
 WI-FI QR CODES
-In QR Generator choose Wi-Fi. QR codes generate automatically after a short pause in typing; the Generate QR button is also available. Enter the exact network name and password, choose WPA/WPA2, WPA2/WPA3, WPA3 (SAE), WEP or Open, and check Hidden network if applicable. Spaces and capitalization are preserved. Open networks do not encode a password. WPA2/WPA3 is for mixed/transition networks and uses the compatible WPA QR type; the phone and access point negotiate security. It does not force WPA3. WPA3 (SAE) is for WPA3-only personal networks; scanner support varies, so test on the intended phones. Enterprise sign-in networks are not supported by this form. Scan a sample on the intended phone before making a batch; joining depends on phone support and network policy.
+In QR Generator choose Wi-Fi. QR codes generate automatically after a short pause in typing. Enter the exact network name and password, choose WPA/WPA2, WPA2/WPA3, WPA3 (SAE), WEP or Open, and check Hidden network if applicable. Spaces and capitalization are preserved. Open networks do not encode a password. WPA2/WPA3 is for mixed/transition networks and uses the compatible WPA QR type; the phone and access point negotiate security. It does not force WPA3. WPA3 (SAE) is for WPA3-only personal networks; scanner support varies, so test on the intended phones. Enterprise sign-in networks are not supported by this form. Scan a sample on the intended phone before making a batch; joining depends on phone support and network policy.
 
 Passwords are masked unless Show password is selected. Clear removes the entered fields and generated code from the app view. Credentials are not saved to settings or diagnostics. Saved PNGs and printed QR codes contain the credentials and can be read by anyone with access to them.
 

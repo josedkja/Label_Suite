@@ -79,23 +79,70 @@ def atomic_bytes(path, content):
         if Path(name).exists():
             local(name).unlink()
 
+def private_defaults(settings):
+    """Save opaque local references instead of queue names or network paths."""
+    import hashlib
+    def encode(value):
+        if not value or value.startswith('queue-v1:'):return value
+        salt=os.urandom(16).hex()
+        return 'queue-v1:'+salt+':'+hashlib.sha256((salt+value.casefold()).encode()).hexdigest()
+    return {**settings,**{key:{k:encode(v) for k,v in settings.get(key,{}).items()}
+                          for key in ('printers','designer_printers')}}
+
+def restore_defaults(settings,installed):
+    import hashlib
+    def lookup(value):
+        if not value.startswith('queue-v1:'):return value
+        parts=value.split(':')
+        if len(parts)!=3:return ''
+        _,salt,expected=parts
+        return next((n for n in installed if hashlib.sha256((salt+n.casefold()).encode()).hexdigest()==expected),'')
+    return {**settings,**{key:{k:lookup(v) for k,v in settings.get(key,{}).items()}
+                          for key in ('printers','designer_printers')}}
+
 def save_settings(path, settings):
     payload = json.dumps(settings, indent=2, ensure_ascii=False).encode('utf-8')
     path = local(path)
     if path.exists():
-        atomic_bytes(local(str(path)+'.bak'), path.read_bytes())
+        # Never replace a good recovery backup with a corrupt original.
+        try:previous=_load_settings(path)
+        except (OSError,ValueError,TypeError,RecursionError):pass
+        else:
+            backup=path.read_bytes()
+            if path.name.casefold()=='printerdefaults.json' or any(v.startswith('queue-v1:') for key in ('printers','designer_printers') for v in settings.get(key,{}).values()):
+                backup=json.dumps(private_defaults(previous)).encode()
+            atomic_bytes(local(str(path)+'.bak'),backup)
     atomic_bytes(path, payload)
 
 from .label_stock import LABEL_STOCKS
 
-def load_settings(path):
+def bounded_json(raw,limit=128*1024,max_depth=32):
+    """Bound nesting before invoking the recursive JSON decoder; ignore string braces."""
+    if len(raw)>limit:raise ValueError('JSON exceeds its size limit.')
+    if isinstance(raw,bytes):raw=raw.decode('utf-8-sig')
+    quoted=False;escaped=False;depth=0
+    for char in raw:
+        if quoted:
+            if escaped:escaped=False
+            elif char=='\\':escaped=True
+            elif char=='"':quoted=False
+        elif char=='"':quoted=True
+        elif char in '[{':
+            depth+=1
+            if depth>max_depth:raise ValueError('JSON nesting exceeds its limit.')
+        elif char in ']}':depth-=1
+    try:return json.loads(raw)
+    except RecursionError:raise ValueError('JSON nesting exceeds its limit.') from None
+
+
+def _load_settings(path):
     result = {'order':list(CATEGORIES), 'printers':{c:'' for c in CATEGORIES}, 'enabled':{c:True for c in CATEGORIES},'stocks':{'Shipping Label':'4 x 6 in','QR Generator':'2 x 1 in'},'designer_printers':{}}
     path = local(path)
     if not path.exists():
         return result
     if path.stat().st_size > 128*1024:
         raise ValueError('Settings file is too large.')
-    obj = json.loads(path.read_text(encoding='utf-8-sig'))
+    with path.open('rb') as stream:obj=bounded_json(stream.read(128*1024+1))
     if not isinstance(obj, dict):
         raise ValueError('Invalid settings object.')
     from .model import category_order
@@ -135,9 +182,26 @@ def load_settings(path):
             if isinstance(value,str) and len(value)<=1024 and not any(ord(ch)<32 for ch in value):result['designer_printers'][stock]=value
     return result
 
+def load_settings(path,recover=False,notice=lambda text:None):
+    """Recover only validated local preferences; never erase the damaged original."""
+    try:return _load_settings(path)
+    except (OSError,ValueError,TypeError,RecursionError):
+        if not recover:raise
+    backup=local(str(local(path))+'.bak')
+    try:
+        if backup.is_file():
+            result=_load_settings(backup)
+            notice('Settings could not be read. The last valid backup was loaded. Review settings before saving; the original file was kept.')
+            return result
+    except (OSError,ValueError,TypeError,RecursionError):pass
+    # Obtain defaults without following another user-controlled filename.
+    result={'order':list(CATEGORIES),'printers':{c:'' for c in CATEGORIES},'enabled':{c:True for c in CATEGORIES},'stocks':{'Shipping Label':'4 x 6 in','QR Generator':'2 x 1 in'},'designer_printers':{}}
+    notice('Settings and their backup could not be read. Default settings were loaded. The original files were kept; review settings before saving.')
+    return result
+
 EVENTS = {'startup','startup_failed','settings_saved','settings_failed','print_submitted','print_failed','inventory_failed','install_begin','install_phase','install_failed','install_done','uninstall_begin','uninstall_done','diagnostic_export','runtime_checked','print_debug','update_failed','automatic_restart_failed','cache_cleanup_failed'}
 
-PRINT_METRICS={"stage","code","custom_attempt","rotated","expected_w","expected_h","actual_w","actual_h","copies","pages","devmode_bytes","using_saved","orientation","paper_id","dm_width","dm_length","dpi_x","dpi_y","os_error"}
+PRINT_METRICS={"physical_px_w","physical_px_h","printable_w","printable_h","offset_x","offset_y","source_w","source_h","dest_x","dest_y","dest_w","dest_h","shift_x","shift_y","scale_percent","actual_size","stage","code","custom_attempt","rotated","expected_w","expected_h","actual_w","actual_h","copies","pages","devmode_bytes","using_saved","orientation","paper_id","dm_width","dm_length","dpi_x","dpi_y","os_error"}
 
 def event(directory, code, phase=0, error=None, metrics=None):
     """Never persist exception messages, source lines, machine/account names or input."""
@@ -201,6 +265,8 @@ def export_diagnostics(directory, target):
 def inventory_append(path, serial, location, copies, printer):
     """Deliberate local operational data, never a diagnostic export or CSV formula."""
     path=local(path);path.parent.mkdir(parents=True,exist_ok=True)
-    entry={'time':datetime.now(timezone.utc).isoformat(),'serial':serial,'location':location,'copies':int(copies),'printer':printer}
+    entry={'time':datetime.now(timezone.utc).isoformat(),'serial':serial,'copies':int(copies)}
+    if location:entry['location']=location
+    if printer:entry['printer']=printer
     with path.open('a',encoding='utf-8',newline='\n') as f:
         f.write(json.dumps(entry,ensure_ascii=False)+'\n'); f.flush();os.fsync(f.fileno())

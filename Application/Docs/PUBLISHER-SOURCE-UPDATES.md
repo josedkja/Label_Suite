@@ -1,10 +1,10 @@
-# Publisher source updates — 3.0.40
+# Publisher source updates — 3.0.41
 
-Use the full Windows ZIP with Publisher 3.0.37 or newer for the current user-layout privacy checks. Publisher validates it, updates managed source on the configured repository's initialized default branch, then creates and uploads a stable release targeting the resulting source commit. The default branch must permit the authenticated maintainer's normal commits. Fine-grained Contents read/write remains required. GitHub workflow files are never changed by this feature.
+Use the full Windows ZIP with Publisher 3.0.41 or newer for the reviewed source inventory and runtime-hash checks. Update Publisher before selecting a release with a changed source/runtime inventory. Publisher validates it, updates managed source on the configured repository's initialized default branch, then creates and uploads a stable release targeting the resulting source commit. The default branch must permit the authenticated maintainer's normal commits. Fine-grained Contents read/write remains required. GitHub workflow files are never changed by this feature.
 
 ## Review and publish
 1. Update the optional Publisher using the full installer. If already installed, Repair/Update retains and updates it. For a new Publisher installation, explicitly check Maintainer Publisher.
-2. Open Label Suite Publisher, select the full release ZIP, enter the locally configured publishing password, and select Upload source & publish.
+2. Open Settings > Publisher on a maintainer installation or use the standalone Label Suite Publisher shortcut, select the full release ZIP, enter the locally configured publishing password, and select Upload source & publish.
 3. The confirmation covers both source commits and release publication. Verify the version and repository before continuing. Never paste your token or password into chat or a public issue.
 4. Confirm the final published result, the repository README/version and source commit, the release tag, and the installer asset. GitHub's generated Source code ZIP is source-only; end users still need the Full-Windows-x64 ZIP.
 
@@ -23,4 +23,4 @@ Mocked API tests cover managed source extraction, runtime/workflow exclusions, v
 
 API design references: [Git trees](https://docs.github.com/en/rest/git/trees), [Git references](https://docs.github.com/en/rest/git/refs), [Releases](https://docs.github.com/en/rest/releases/releases).
 
-Saved Layouts/QR and Layouts/Designer user files are excluded from repository source and are rejected as release-manifest entries. Build from clean source; the builder omits the source tree's Layouts folder.
+Saved Layouts/QR and Layouts/Designer user files are excluded from repository source and are rejected as release-manifest entries. Build from clean source; the builder rejects unknown files, saved layouts and user data. Runtime bytes must match the trusted Publisher installation's reviewed official inventory. The exact source upload inventory is displayed after validation; review it before confirming publication. Desktop and CI publishing run the same package validation.

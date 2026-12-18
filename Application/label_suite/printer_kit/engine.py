@@ -1,0 +1,189 @@
+import csv,os,sys,subprocess,json,ctypes as C,tempfile,shutil
+from pathlib import Path
+import archive as a
+APP=Path(__file__).resolve().parent
+SYS=Path(os.environ.get('SystemRoot',r'C:\Windows'))/'System32'
+
+def run(args):
+    p=subprocess.run([str(x) for x in args],capture_output=True,creationflags=0x08000000,timeout=300)
+    if p.returncode:raise RuntimeError((p.stderr or p.stdout).decode('utf-8','replace').strip()[:700] or f'Windows error {p.returncode}')
+    return p.stdout.decode('utf-8-sig','replace')
+
+def windows(action,data=None,base=None):
+    import native
+    if action=='list':return native.queues()
+    if action=='drivers':return native.drivers()
+    if action=='details':return native.details(data['name'],base)
+    if action=='install':return [native.install(data,run)]
+    if action=='lookup':return [str(native.inf_path(SYS.parent/'INF'/data['oem'],False))]
+    if action=='package':
+        src=store_inf(data)
+        published=native.inf_path(src,True).name
+        import re
+        if not re.fullmatch(r'oem[0-9]+[.]inf',published,re.I):
+            raise ValueError('No published OEM INF for '+src.name)
+        target=base/'driver'
+        target.mkdir()
+        run([SYS/'pnputil.exe','/export-driver',published,target])
+        return [src.name]
+    if action=='verify':
+        name=data['name']
+        with native.opened(name) as handle:
+            raw=native.mode_bytes(handle,8)
+            if raw:(Path(base)/'check.bin').write_bytes(raw)
+            current=native.mode_bytes(handle,9) or raw
+        q=next(x for x in native.queues(False) if x['name']==name)
+        return [native.paper(name,q['portname'],current)]
+    raise ValueError('Unknown Windows operation')
+
+def ui(r,file,flags,restore=False):
+    if restore and (not file.exists() or not file.stat().st_size):raise ValueError('Missing '+file.name)
+    run([SYS/'rundll32.exe','printui.dll,PrintUIEntry','/Sr' if restore else '/Ss','/q','/n',r['name'],'/a',file,*flags])
+    if not file.exists() or not file.stat().st_size:raise RuntimeError('PrintUI failed for '+file.name)
+
+def save(root,rows):
+    with (root/'Printer-summary.csv').open('w',encoding='utf-8-sig',newline='') as out:
+        writer=csv.writer(out)
+        writer.writerow(['Printer','Address','Driver','Driver bundled','Current paper','Machine paper','Separate user settings'])
+        for r in rows:
+            cells=[r['name'],(r.get('port') or {}).get('HostAddress',''),r['driver'],bool(r.get('inf')),a.describe(r.get('media')),a.describe(r.get('machine')),r.get('personal')]
+            writer.writerow(["'"+v if isinstance(v,str) and v.lstrip().startswith(('=','+','-','@')) else v for v in cells])
+    (root/'PrinterKit.json').write_text(json.dumps(rows,indent=2),encoding='utf-8')
+
+def capture(rows,root,log):
+    for i,r in enumerate(rows,1):
+        log(f"Reading {r['name']}",i-1)
+        r.update(id=str(i),personal=False,kind='kit2')
+        sub=root/str(i);sub.mkdir()
+        for warning in windows('details',dict(name=r['name']),sub):log('Warning: '+warning)
+        r['machine']=a.mode(sub/'mode8.bin')
+        for flag in ('g','d','u'):
+            if flag=='u' and not (sub/'mode9.bin').exists():continue
+            try:
+                ui(r,sub/f'PrintUI-{flag}.dat',flag)
+                if flag=='u':r['personal']=True
+            except Exception as e:
+                if flag!='u':raise
+                log('Personal settings unavailable: '+str(e))
+        log(a.describe(r.get('media')),i)
+    save(root,rows)
+
+def store_inf(r):
+    found=[x for x in windows('drivers') if x['name'].casefold()==r['driver'].casefold() and x['version']==r['version']]
+    if len(found)!=1 or not found[0].get('inf'):
+        raise ValueError('No unique installed driver of the captured version')
+    raw=Path(found[0]['inf'])
+    store=(SYS/'DriverStore/FileRepository').resolve(strict=True)
+    if raw.suffix.lower()!='.inf':raise ValueError('Driver does not expose an INF')
+    def valid(f):
+        f=f.resolve(strict=True)
+        return f.is_file() and f.parent.parent==store and f.parent.name.casefold().startswith(f.name.casefold()+'_')
+    if raw.is_absolute() and raw.exists() and valid(raw):return raw.resolve()
+    import re
+    if re.fullmatch(r'oem\d+\.inf',raw.name,re.I):
+        items=windows('lookup',{'oem':raw.name})
+        if len(items)==1 and valid(Path(items[0])):return Path(items[0]).resolve()
+        raise ValueError('No Driver Store mapping for '+raw.name)
+    paths=[x/raw.name for x in store.iterdir() if x.name.casefold().startswith(raw.name.casefold()+'_') and (x/raw.name).is_file() and valid(x/raw.name)]
+    if len(paths)>1 and raw.is_absolute() and raw.is_file():
+        paths=[x for x in paths if a.digest(x)==a.digest(raw)]
+    if len(paths)!=1:raise ValueError(f'{len(paths)} possible packages for {raw.name}. Cannot safely choose one.')
+    return paths[0].resolve()
+
+def package_files(folder):
+    import stat
+    files={}
+    for f in folder.rglob('*'):
+        st=f.lstat()
+        if f.is_symlink() or getattr(st,'st_file_attributes',0)&stat.FILE_ATTRIBUTE_REPARSE_POINT:
+            raise ValueError('Driver package contains a linked path')
+        if f.is_file():files[f.relative_to(folder).as_posix()]=a.digest(f)
+    return files
+
+def validate_driver(folder,leaf):
+    files=package_files(folder)
+    inf=[s for s in files if Path(s).name.casefold()==leaf.casefold() and s.lower().endswith('.inf')]
+    if len(inf)!=1 or not (folder/inf[0]).stat().st_size:raise ValueError('Matching INF missing or ambiguous')
+    if not any(n.lower().endswith('.cat') and (folder/n).stat().st_size for n in files):
+        raise ValueError('Missing driver catalog (.cat)')
+    return inf[0],files
+
+def bundle(root,rows,log,force=False):
+    failures=[]
+    for i,r in enumerate(rows,1):
+        sub=root/r['id'];folder=sub/'driver'
+        log('Collecting '+r['driver'],i-1)
+        if r.get('inf') or folder.exists():raise ValueError('Unexpected existing driver folder')
+        request=dict(driver=r['driver'],version=r['version'])
+        errors=[]
+        for method in (['PnPUtil','Driver Store'] if force else ['PnPUtil']):
+            try:
+                if method=='PnPUtil':
+                    leaf=windows('package',request,sub)[0]
+                    rel,files=validate_driver(folder,leaf)
+                else:
+                    src=store_inf(r)
+                    log('Reading installed package '+src.parent.name)
+                    expected=package_files(src.parent)
+                    shutil.copytree(src.parent,folder)
+                    rel,files=validate_driver(folder,src.name)
+                    if files!=expected:raise ValueError('Driver Store copy failed hash verification')
+                r.update(inf='driver/'+rel,driver_files=files,extraction=method)
+                log(f"{method}: {rel} and catalog found, {len(files)} files",i)
+                break
+            except Exception as exc:
+                if folder.exists():shutil.rmtree(folder)
+                errors.append(method+': '+str(exc))
+                log(errors[-1])
+        if not r.get('inf'):
+            failures.append(r['name']+' — '+' / '.join(errors))
+            log('Driver missing for '+r['name'],i)
+    if failures:
+        raise RuntimeError('No ZIP was saved. Driver extraction failed. '+('Review the administrator window.' if force else 'Try Force driver extraction.')+'\n\n'+'\n'.join(failures))
+    save(root,rows)
+
+def apply(root,r,personal,log):
+    sub=root/r['id'];v1=r.get('kind')=='v1'
+    if personal:
+        if not r.get('personal'):raise ValueError('No separate preferences in this export')
+        q=next((x for x in windows('list') if x['name']==r['name']),None)
+        if not r.get('port') or not q or q['driver']!=r['driver'] or q['version']!=r['version'] or q['portname']!=r['port']['Name']:
+            raise ValueError('Install matching queue, port and driver first')
+        ui(r,sub/('user.dat' if v1 else 'PrintUI-u.dat'),'u',True)
+    else:
+        p=r['port']
+        if not p or p['Protocol'] not in (1,2) or not p['HostAddress'] or not p['Name'] or not 1<=int(p['PortNumber'])<=65535 or (p['Protocol']==2 and not p.get('Queue')):
+            raise ValueError('Incomplete or unsupported TCP/IP port')
+        parts=[('global.dat','dg')] if v1 else [('PrintUI-d.dat','d'),('PrintUI-g.dat','g')]
+        for n,_ in parts:
+            if not (sub/n).stat().st_size:raise ValueError('Empty '+n)
+        inf=str((sub/r['inf']).resolve()) if r.get('inf') else None
+        log(windows('install',dict(name=r['name'],driver=r['driver'],port=p,version=r['version'],inf=inf))[0])
+        for n,flag in parts:ui(r,sub/n,flag,True)
+    with tempfile.TemporaryDirectory() as t:
+        actual=windows('verify',dict(name=r['name']),t)[0]
+        log('Current account: '+a.describe(actual))
+        diff=a.differences(r.get('media') or {},actual)
+        if not personal:
+            diff+=['machine '+k for k in a.differences(r.get('machine') or {},a.mode(Path(t)/'check.bin'))]
+        if diff:log('WARNING — review '+', '.join(diff))
+        elif r.get('media'):log('Reported media matches. Test a physical label.')
+        else:log('Check media manually. This export has no size reference.')
+
+def elevate(action,path,ids):
+    from ctypes import wintypes as w
+    class Info(C.Structure):
+        _fields_=[('size',w.DWORD),('mask',w.ULONG),('hwnd',w.HWND),('verb',w.LPCWSTR),('file',w.LPCWSTR),
+                  ('params',w.LPCWSTR),('cwd',w.LPCWSTR),('show',C.c_int),('inst',w.HINSTANCE),('idl',C.c_void_p),
+                  ('cls',w.LPCWSTR),('key',w.HKEY),('hot',w.DWORD),('icon',w.HANDLE),('process',w.HANDLE)]
+    args=['-I','-B',str(APP/'PrinterKit.py'),action,str(path),a.digest(path),','.join(ids)]
+    info=Info(C.sizeof(Info),0x40|0x100,None,'runas',sys.executable,subprocess.list2cmdline(args),str(APP),1)
+    shell=C.WinDLL('shell32',use_last_error=True)
+    if not shell.ShellExecuteExW(C.byref(info)):raise C.WinError(C.get_last_error())
+    k=C.windll.kernel32
+    handle=w.HANDLE(info.process)
+    try:
+        k.WaitForSingleObject(handle,0xffffffff)
+        code=w.DWORD()
+        if not k.GetExitCodeProcess(handle,C.byref(code)) or code.value:raise RuntimeError('Administrator operation cancelled or incomplete. Review the administrator window.')
+    finally:k.CloseHandle(handle)

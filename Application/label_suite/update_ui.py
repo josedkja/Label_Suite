@@ -2,7 +2,7 @@
 import queue
 import threading
 import tkinter as tk
-from tkinter import ttk
+from tkinter import ttk,messagebox
 from . import VERSION,updates
 from .security import event
 from .printer_settings import kit_running
@@ -34,6 +34,11 @@ class UpdatePanel:
     def on_open(self,force=False):
         if self.closed or self.busy:return
         if self.visible and not force:return
+        if not force and self.package is not None and self.release is not None:
+            self.visible=True
+            self.append('Update ready. Click Update when you are ready to restart.')
+            self.apply.configure(state='normal')
+            return
         self.visible=True;self.release=None;self.package=None;self.cancel.clear()
         self.append('Checking for updates…');self.bar.configure(mode='indeterminate');self.bar.start(12)
         self.worker(updates.check_latest,'checked')
@@ -64,6 +69,15 @@ class UpdatePanel:
             self.append('Close Printer Kit, then click Update again.');self.apply.configure(state='normal');return
         if self.suite.busy:
             self.append('Download verified. Finish printing, then click Update.');self.apply.configure(state='normal');return
+        drafts=getattr(self.suite,'has_unsaved_labels',None)
+        if callable(drafts) and drafts() is True:
+            proceed=messagebox.askyesno('Unsaved label work',
+                'Updating will discard unsaved labels, imported rows and pasted text. To keep your work, choose No, then save or export it in Label Suite. Choose Yes only if you want to discard it and update.',
+                parent=self.parent.winfo_toplevel())
+            if not proceed:
+                self.append('Update ready. Save your work and click Update again, or continue working.')
+                self.apply.configure(state='normal')
+                return
         self.suite.updating_kit=True
         self.append('Verifying the package and starting the update…')
         self.worker(lambda:updates.launch(self.package,silent=True,number=self.release.number),'launched')

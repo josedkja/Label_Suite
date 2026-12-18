@@ -210,3 +210,34 @@ class TwoByOnePrinting(unittest.TestCase):
         driver=NoScale();printer=Printer(driver)
         with patch('label_suite.windows.draw_pixels'):printer.submit('Brother',[self.image()],1,(2,1))
         self.assertTrue(driver.fields_seen);self.assertTrue(all(not fields&0x10 for fields in driver.fields_seen));self.assertEqual(driver.started,1)
+
+
+class SuiteBatchExperience(unittest.TestCase):
+    def test_visitor_batch_requires_total_and_cancel_does_not_start_worker(self):
+        from unittest.mock import MagicMock,patch
+        from label_suite import app
+        s=MagicMock()
+        s.busy=False;s.current='Visitor';s.installed=['Demo queue']
+        s.queue_name.get.return_value='Demo queue'
+        s.copies.get.return_value=3;s.required_issues.return_value=[];s.settings={}
+        names=[MagicMock(),MagicMock()]
+        names[0].get.return_value='Casey Example';names[1].get.return_value='Jordan Example'
+        s.visitor_rows=[(None,v,None) for v in names]
+        with patch.object(app.messagebox,'askyesno',return_value=False) as confirm,patch.object(app.threading,'Thread') as worker:
+            app.Suite.print_labels(s)
+        self.assertIn('6 labels',confirm.call_args.args[1]);self.assertIn('Demo queue',confirm.call_args.args[1])
+        worker.assert_not_called()
+
+    def test_discovery_failure_leaves_cached_defaults_and_editor_running(self):
+        import queue
+        from unittest.mock import MagicMock,patch
+        from label_suite import app
+        s=MagicMock()
+        s.installed=[];s.printer_scan_callbacks=[];s.printer_scan_results=queue.Queue()
+        original={'printers':{'Visitor':'queue-v1:dummy:digest'}}
+        s.settings=original
+        s.printer_scan_results.put((None,OSError('Offline spooler')))
+        with patch.object(app,'event'):
+            app.Suite.poll_printers(s)
+        self.assertIs(s.settings,original)
+        self.assertIn('QR export still work',s.status.configure.call_args.kwargs['text'])

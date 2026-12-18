@@ -34,3 +34,18 @@ class FirstSelection(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             ui=self.ui(folder);ui.queue_name.get.return_value='Unknown'
             Suite.printer_selected(ui);self.assertFalse(ui.settings_file.exists())
+
+
+class DeferredQueueReferences(unittest.TestCase):
+    def test_queue_hash_survives_startup_without_the_windows_printer_list(self):
+        from label_suite.security import private_defaults,restore_defaults
+        raw=private_defaults({'printers':{'Visitor':'Demo Printer'}})
+        deferred=restore_defaults(raw,[],keep_missing=True)
+        self.assertEqual(deferred['printers'],raw['printers'])
+        self.assertEqual(restore_defaults(deferred,['Demo Printer'],keep_missing=True)['printers']['Visitor'],'Demo Printer')
+
+
+    def test_unavailable_default_caption_does_not_expose_internal_reference(self):
+        from label_suite.category_ui import printer_caption
+        self.assertEqual(printer_caption('queue-v1:demo:demo'),'Saved printer unavailable')
+        self.assertEqual(printer_caption('Demo Printer'),'Demo Printer')

@@ -33,8 +33,8 @@ class Suite:
         except (ValueError,TypeError,OSError) as exc:
             self.settings={'order':list(CATEGORIES),'printers':{c:'' for c in CATEGORIES}}
             event(self.logs,'settings_failed',error=exc)
-        self.installed=api.printers()
-        self.settings=restore_defaults(self.settings,self.installed)
+        self.installed=[];self.printer_scan=None;self.printer_scan_error=None;self.printer_scan_ok=False
+        self.printer_scan_results=queue.Queue();self.printer_scan_callbacks=[]
         self.logo=api.load_image(package/'Media'/'DKJA-Logo.jpg')
         self.close_event=api.check(api.CreateEventW(None,False,False,CLOSE_EVENT))
         root.title('Label Suite');root.configure(bg=BG);root.geometry('1280x900');root.minsize(650,480)
@@ -96,6 +96,7 @@ class Suite:
         root.bind_all('<Control-v>',self.paste_key,add='+')
         root.report_callback_exception=self.callback_error
         root.after(200,self.poll)
+        root.after_idle(self.refresh)
         event(self.logs,'startup')
         for notice in self.settings_notices:root.after(0,lambda text=notice:messagebox.showwarning('Settings recovery',text,parent=root))
         root.after(1000,self.confirm_startup)
@@ -539,12 +540,43 @@ class Suite:
         self.settings=next_settings;event(self.logs,'settings_saved')
         self.status.configure(text='Default printer saved for '+caption+'. Change it in Settings.')
 
+    def request_printers(self,on_result=None):
+        """Enumerate installed queues without blocking the editor or startup."""
+        if on_result is not None:self.printer_scan_callbacks.append(on_result)
+        if self.printer_scan is not None:return
+        self.status.configure(text='Checking Windows printers… You can keep editing.')
+        def work():
+            try:result=self.api.printers()
+            except (OSError,ValueError) as exc:self.printer_scan_results.put((None,exc))
+            else:self.printer_scan_results.put((result,None))
+        self.printer_scan=threading.Thread(target=work,daemon=True)
+        self.printer_scan.start()
+
+    def poll_printers(self):
+        try:items,error=self.printer_scan_results.get_nowait()
+        except queue.Empty:return
+        self.printer_scan=None;callbacks,self.printer_scan_callbacks=self.printer_scan_callbacks,[]
+        self.printer_scan_error=error
+        if error is None:
+            self.printer_scan_ok=True
+            self.installed=items
+            self.settings=restore_defaults(self.settings,items,keep_missing=True)
+            self.queue_box.configure(values=items)
+            if self.queue_name.get() not in items:
+                default=printer_for(self.settings,self.current,self.label_designer.stock.get() if self.current==DESIGNER_CATEGORY else None)
+                self.queue_name.set(default if default in items else '')
+            self.update_preview()
+        else:
+            self.printer_scan_ok=False
+            self.status.configure(text='Windows could not list printers. Design and QR export still work. Click Refresh to retry.')
+            try:event(self.logs,'print_failed',error=error)
+            except (ValueError,OSError):pass
+        for callback in callbacks:
+            try:callback(items,error)
+            except tk.TclError:pass  # The picker or Settings may have closed meanwhile.
+
     def refresh(self):
-        try:self.installed=self.api.printers();self.queue_box.configure(values=self.installed)
-        except OSError:messagebox.showerror('Printers','Windows could not enumerate installed printer queues.',parent=self.root)
-        if self.queue_name.get() not in self.installed:
-            default=printer_for(self.settings,self.current,self.label_designer.stock.get() if self.current==DESIGNER_CATEGORY else None);self.queue_name.set(default if default in self.installed else '')
-        self.update_preview()
+        self.request_printers()
 
     def properties(self):
         if self.busy:return
@@ -666,13 +698,16 @@ class Suite:
         selected=tk.StringVar();info=tk.StringVar();box=ttk.Combobox(body,textvariable=selected,state='readonly',width=60);box.pack(fill='x',pady=14)
         ttk.Label(body,textvariable=info,wraplength=600).pack(anchor='w')
         actions=ttk.Frame(body);actions.pack(fill='x',pady=15)
-        def refresh():
-            try:self.installed=self.api.printers();self.queue_box.configure(values=self.installed)
-            except OSError:info.set('Windows could not list printers. Check Windows printer settings and retry.');return
+        def populate(items,error):
+            if not dialog.winfo_exists():return
+            if error is not None:info.set('Windows could not list printers. Check Windows printer settings and retry.');return
             box.configure(values=self.installed)
             default=printer_for(self.settings,self.current,self.label_designer.stock.get() if self.current==DESIGNER_CATEGORY else None)
             if selected.get() not in self.installed:selected.set(default if default in self.installed else '')
             info.set('Choose a printer, then select Use printer. Nothing prints until you press Print labels.' if self.installed else 'No installed printer queues were found. Install your printer in Windows, then click Refresh.')
+        def refresh():
+            info.set('Checking Windows printers…')
+            self.request_printers(populate)
         def apply():
             if selected.get() not in self.installed:info.set('Select an available printer first.');return
             self.queue_name.set(selected.get());self.printer_selected();dialog.destroy()
@@ -697,15 +732,22 @@ class Suite:
         if self.required_issues():self.check_required();return
         try:
             count=self.copies.get();name=self.queue_name.get()
-            if name not in self.api.printers():raise InputError('Choose an available installed printer.')
             if not 1<=count<=100:raise InputError('Choose 1 to 100 copies.')
             category=self.current;batch_texts=();batch_rows=()
-            if category=='Mailing Address' and self.mailing_batch.active():
-                batch_texts=self.mailing_batch.texts();batch_rows=tuple(r.row for r in self.mailing_batch.records if r.include)
-                if not messagebox.askyesno('Print mailing batch',f'Print {len(batch_texts)} mailing labels, {count} copies each ({len(batch_texts)*count} labels total)? Review the printer and roll before continuing.',parent=self.root):return
-                images=None
-            else:images=self.make_images(all_visitors=True)
             selected_stock=stock_name(self.settings,category)
+            if category=='Mailing Address' and self.mailing_batch.active():
+                batch_texts=tuple(self.mailing_batch.texts());batch_rows=tuple(r.row for r in self.mailing_batch.records if r.include)
+            elif category=='Visitor':
+                entries=[(i,v.get().strip()) for i,(_,v,_) in enumerate(self.visitor_rows,1)]
+                batch_rows=tuple(i for i,v in entries if v);batch_texts=tuple(v for _,v in entries if v)
+            if batch_texts:
+                total=len(batch_texts)*count
+                if total>2000:raise InputError('A print job may contain at most 2,000 labels. Use fewer rows or copies.')
+                if total>1 and not messagebox.askyesno(f'Print {category.lower()} batch',
+                        f'Print {total} labels ({len(batch_texts)} entries, {count} copies each)?\n\nPrinter: {name}\nStock: {selected_stock}',
+                        parent=self.root):return
+                images=None
+            else:images=self.make_images()
             paper=PAPER_SIZES[selected_stock] if category in ('Student Device','Docu Cam','Visitor','Mailing Address',DESIGNER_CATEGORY) else PAPER_SIZES[self.paper.get()]
             if category==DESIGNER_CATEGORY:paper=PAPER_SIZES[self.label_designer.stock.get()]
             if category=='QR Generator':paper=qr.STOCKS[self.qr_paper.get()][0]
@@ -717,15 +759,20 @@ class Suite:
             self.busy=True;self.mailing_batch.set_busy(True);self.print_button.configure(state='disabled');self.status.configure(text='Submitting to Windows. Do not retry until the queue/output is checked.')
             def work():
                 try:
+                    self.printer.submission_started=False;self.printer.debug={}
+                    if name not in self.api.printers():
+                        self.results.put(('not_sent','The selected printer is no longer available. Click Refresh.'));return
                     job_images=images
                     if batch_texts:
-                        self.printer.submission_started=False;self.printer.debug={}
+                        def image_for(text):
+                            image=render.family(self.api,text) if category=='Mailing Address' else render.brother(self.api,category,text,self.logo)
+                            return render.stock_label(self.api,image,category,selected_stock)
                         # Preflight every layout without retaining all bitmaps in memory.
                         for row,text in zip(batch_rows,batch_texts):
-                            try:render.stock_label(self.api,render.family(self.api,text),category,selected_stock)
+                            try:image_for(text)
                             except (ValueError,OSError) as exc:
                                 event(self.logs,'print_failed',error=exc);self.results.put(('not_sent',f'Source row {row} could not fit or render. Edit or exclude it, then retry.'));return
-                        job_images=render.ImageSequence(batch_texts,lambda text:render.stock_label(self.api,render.family(self.api,text),category,selected_stock))
+                        job_images=render.ImageSequence(batch_texts,image_for)
                     self.printer.submit(name,job_images,count,paper)
                     log_failed=False
                     if inventory:
@@ -741,6 +788,7 @@ class Suite:
         except (ValueError,OSError,tk.TclError) as e:messagebox.showwarning('Print labels',str(e) if isinstance(e,ValueError) else 'Print preflight failed. No label was submitted.',parent=self.root)
 
     def poll(self):
+        if getattr(self,'printer_scan_results',None) is not None:self.poll_printers()
         self.mailing_batch.poll()
         self.inline_qr.poll()
         if self.today!=date.today() and not self.busy:
@@ -756,6 +804,20 @@ class Suite:
         self.mailing_batch.set_busy(self.busy)
         if self.pending_close and not self.busy and not self.publisher_busy():self.close();return
         self.root.after(200,self.poll)
+
+    def has_unsaved_labels(self):
+        # Only inspect in-memory controls; never serialize this data for updates.
+        if self.shipping is not None or self.mailing_batch.active():return True
+        if any(v.get().strip() for v in (*self.student_fields.values(), self.serial,self.location)):return True
+        if any(v.get().strip() for _,v,_ in self.visitor_rows):return True
+        if any(w.get('1.0','end-1c').strip() for w in (self.address_text,self.address_raw)):return True
+        if any(fields[k].get().strip() for fields in self.inline_qr.inputs for k in ('url','text','ssid','password','title')):return True
+        if self.inline_qr.history:return True
+        editor=self.label_designer
+        if getattr(editor,'editor_pending',False) or editor.doc.items and getattr(editor,'saved_design',None)!=(editor.doc.stock,tuple(editor.doc.items)):
+            return True
+        item=editor.doc.current()
+        return bool(item and item.kind=='text' and editor.text.get('1.0','end-1c')!=item.text)
 
     def publisher_busy(self):
         panel=getattr(self,'publisher_panel',None)
@@ -887,6 +949,10 @@ class Suite:
                 messagebox.showwarning('Enabled categories','Keep at least one category enabled. Settings were not changed.',parent=d);return
             next_settings={**self.settings,'order':categories['order'],'printers':categories['printers'],'stocks':categories['stocks'],'designer_printers':categories['designer_printers']}
             next_settings['enabled']=categories['enabled']
+            if not self.printer_scan_ok:
+                for key in ('printers','designer_printers'):
+                    next_settings[key]={**next_settings[key],**{name:value for name,value in self.settings.get(key,{}).items()
+                                                                if value and not next_settings[key].get(name)}}
             try:save_settings(self.settings_file,private_defaults(next_settings))
             except (OSError,ValueError) as e:event(self.logs,'settings_failed',error=e);messagebox.showerror('Settings','Settings were not changed. Check local write access.',parent=d);return
             self.settings=next_settings;event(self.logs,'settings_saved')
@@ -898,9 +964,11 @@ class Suite:
         actions=ttk.Frame(d,padding=(12,10));actions.pack(side='bottom',fill='x')
         ttk.Button(actions,text='Save settings',style='Primary.TButton',command=save).pack(side='left');ttk.Button(actions,text='Cancel',command=cancel_settings).pack(side='right')
         def reload_printers():
-            try:
-                self.installed=self.api.printers();self.queue_box.configure(values=self.installed);category_list.refresh_printers(self.installed)
-            except OSError:messagebox.showwarning('Printers','Installed printer queues could not be refreshed.',parent=d)
+            def refreshed(items,error):
+                if not d.winfo_exists():return
+                if error is not None:messagebox.showwarning('Printers','Installed printer queues could not be refreshed.',parent=d)
+                else:category_list.refresh_printers(items)
+            self.request_printers(refreshed)
         from .printer_settings import printer_panel
         printer_panel(kit_page,d,self.package,reload_printers,self)
         from .update_ui import UpdatePanel

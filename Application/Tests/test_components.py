@@ -26,11 +26,14 @@ class Components(unittest.TestCase):
             root=Path(folder);self.source(root);stage_components(root,{'suite':True,'publisher':False})
             self.assertFalse((root/'Maintainer').exists());self.assertFalse((root/'publisher.pyw').exists());self.assertTrue((root/'Runtime/pythonw.exe').exists());verify_package(root)
             self.assertEqual(shortcut_entries(installed_components(root)),[('Label Suite.lnk','app.pyw')])
-    def test_both_components_share_runtime_and_have_separate_shortcuts(self):
+    def test_integrated_components_have_one_shortcut(self):
         with tempfile.TemporaryDirectory() as folder:
             root=Path(folder);self.source(root);stage_components(root,{'suite':True,'publisher':True});verify_package(root)
             self.assertTrue((root/'publisher.pyw').exists());self.assertEqual(len(list(root.rglob('pythonw.exe'))),1)
-            self.assertEqual(shortcut_entries(installed_components(root)),[('Label Suite.lnk','app.pyw'),('Label Suite Publisher.lnk','publisher.pyw')])
+            self.assertEqual(shortcut_entries(installed_components(root)),[('Label Suite.lnk','app.pyw')])
+    def test_integrated_install_defaults(self):
+        from label_suite.components import integrated_selection
+        self.assertEqual(integrated_selection(),dict(suite=True,publisher=True))
     def test_publisher_only_shortcut(self):
         self.assertEqual(shortcut_entries({'suite':False,'publisher':True}),[('Label Suite Publisher.lnk','publisher.pyw')])
     def test_removing_one_retains_the_other(self):

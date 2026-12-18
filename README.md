@@ -1,6 +1,6 @@
-# Label Suite 3.0.51
+# Label Suite 3.0.55
 
-Print labels and create QR codes on Windows x64. Label Suite includes Printer Kit and an optional Publisher for maintainers.
+Print labels and create QR codes on Windows x64. Label Suite includes Printer Kit and a credential-gated Publisher in Settings.
 
 **[Download the latest Windows release](https://github.com/josedkja/Label_Suite/releases/latest)** · [Application guide](Application/README.md) · [Release history](CHANGELOG.md) · [Privacy and security](SECURITY.md)
 

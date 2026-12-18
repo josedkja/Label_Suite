@@ -14,6 +14,7 @@ SOURCE_FILES=frozenset({
     'label_suite/printer_kit/archive.py',
     'label_suite/printer_kit/engine.py',
     'label_suite/printer_kit/native.py',
+    'label_suite/printer_kit/protected.py',
 
     'Docs/AUDIT-FIXES-3.0.27.md',
     'Docs/AUDIT-FIXES-3.0.41.md',

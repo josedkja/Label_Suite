@@ -9,6 +9,55 @@ and manufacturer drivers must support offline installation.
 Choose Install printers or Export printers on the opening screen.
 Main menu lets you switch tasks without restarting.
 
+ONE-TIME IT SETUP | PROTECTED INSTALL HELPER
+
+Exports and personal settings do not need this setup. To enable machine
+installation, IT provisions compatible helper version 3.0.55 under x64 Program
+Files. Per-user Label Suite install and updater do not set up or replace it.
+Never copy a helper from an installed per-user program folder or approve
+elevation for a helper in Downloads, Temp, or any shared writable folder.
+
+1. In an IT-controlled, admin-only staging folder, verify the complete
+   original Windows bundle against the trusted maintainer's SHA-256 for
+   that exact file. Do not unpack or take code from an ordinary operator's
+   Downloads folder. Extract the verified ZIP into the same admin-controlled
+   staging folder. The example below expects the extracted Application folder.
+2. In Administrator Windows PowerShell on the x64 PC, set Source to the
+   verified, protected staging path and use the steps below. They use the
+   builtin Administrators and Users SIDs so Windows language does not matter.
+   Never reuse a folder with nonstandard permissions; have IT resolve it.
+
+   $Source = 'C:\IT-Staging\Label-Suite\Application'
+   $HomePath = Join-Path $env:ProgramFiles 'DKJA Label Suite Printer Helper'
+   $Destination = Join-Path $HomePath '3.0.55'
+   New-Item -ItemType Directory -Path $HomePath -Force | Out-Null
+   if (Test-Path -LiteralPath $Destination) { throw 'Use a fresh version directory.' }
+   New-Item -ItemType Directory -Path $Destination | Out-Null
+   icacls $Destination /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-32-545:(OI)(CI)RX'
+   if ($LASTEXITCODE -ne 0) { throw 'Could not protect the helper folder.' }
+   $Jobs = Join-Path $Destination 'Jobs'
+   New-Item -ItemType Directory -Path $Jobs | Out-Null
+   icacls $Jobs /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F'
+   if ($LASTEXITCODE -ne 0) { throw 'Could not protect temporary printer data.' }
+   $KitPath = Join-Path $Destination 'label_suite\printer_kit'
+   New-Item -ItemType Directory -Path $KitPath -Force | Out-Null
+   robocopy (Join-Path $Source 'Runtime') (Join-Path $Destination 'Runtime') /E /COPY:DAT /DCOPY:DA /XJ /R:1 /W:1
+   if ($LASTEXITCODE -ge 8) { throw 'Runtime copy failed.' }
+   robocopy (Join-Path $Source 'label_suite\printer_kit') $KitPath *.py /COPY:DAT /DCOPY:DA /XJ /R:1 /W:1
+   if ($LASTEXITCODE -ge 8) { throw 'Helper copy failed.' }
+   icacls $HomePath /setowner '*S-1-5-32-544'
+   if ($LASTEXITCODE -ne 0) { throw 'Could not set helper parent ownership.' }
+   icacls $Destination /setowner '*S-1-5-32-544' /T
+   if ($LASTEXITCODE -ne 0) { throw 'Could not set helper ownership.' }
+
+3. Return to the operator account and launch Label Suite normally. Install
+   checked fails closed if IT has not provisioned the matching helper, and
+   it must not fall back to the per-user copy. Approve the single Windows
+   UAC prompt (use the IT credential if prompted), then verify the actual
+   queue list and addresses in the protected helper's confirmation. Export,
+   applying your own preferences and ordinary printing do not need this
+   helper. Provision a replacement only when the suite's required helper version changes.
+
 ON THE WORKING PC | EXPORT PRINTERS
 1. Check the printers you want by clicking each row. Click again to clear.
    A filter preserves previous checks. Clear resets all of them.
@@ -27,7 +76,7 @@ ON THE DESTINATION
    Earlier snapshots and legacy bundles require matching installed drivers. The snapshot
    must include its numbered printer folders. A CSV by itself is insufficient.
 3. Check only the desired rows. Check the media preview and driver status.
-   Select Install checked, confirm the queue list, then use the Windows UAC prompt.
+   Select Install checked, approve the one Windows UAC prompt, and confirm the protected helper list. A preflight error prevents any selected queue from being changed.
    Ready means the matching driver is installed. Driver bundled means
    an INF package is present. Neither guarantees hardware compatibility.
 4. Machine defaults are restored during installation. To copy a saved
@@ -44,7 +93,7 @@ LIMITS AND PRIVACY
 Only standard TCP/IP RAW and LPR queues are installable. Name, port and
 driver conflicts stop that queue. Existing matching settings may be
 overwritten. A failed operation can leave partial changes. Existing defaults are backed up before restore and recovery is attempted if
-preferences fail. A new driver, port or queue may need manual review. PrintUI can silently ignore some private fields.
+preferences fail. An unused, unshared queue created by this operation can be removed on a failed preferences restore. Drivers and ports are never deleted automatically because other queues may use them. PrintUI can silently ignore some private fields.
 Settings-only export depends on the permissions granted by each queue.
 Keep the kit and exports in a trusted location. ZIPs are unencrypted and
 can include SNMP strings, account codes, PINs and private driver settings.

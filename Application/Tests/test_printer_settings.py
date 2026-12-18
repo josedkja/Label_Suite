@@ -91,13 +91,14 @@ class PrinterExportSession(unittest.TestCase):
             self.assertEqual(commit.call_args.args[1],'chosen.zip')
             elevate.assert_not_called()
 
-    def test_cancel_install_does_not_elevate(self):
+    def test_missing_helper_stops_before_elevation(self):
         kit=self.kit()
         window=MagicMock();window.busy=False;window.path='private.zip';window.checked={0}
+        window.install_ready=False;window.install_note='IT helper required'
         window.rows=[{'name':'Test Queue','state':'Ready'}]
-        with patch.object(kit.mb,'askyesno',return_value=False) as confirm,patch.object(kit.e,'elevate') as elevate:
+        with patch.object(kit.mb,'showinfo') as info,patch.object(kit.e,'elevate') as elevate:
             kit.Window.perform(window,'install')
-            self.assertIn('administrator approval',confirm.call_args.args[1])
+            self.assertIn('IT helper required',info.call_args.args[1])
             window.run.assert_not_called()
             elevate.assert_not_called()
 
@@ -146,3 +147,90 @@ class PrinterExportSession(unittest.TestCase):
                 ('previous-d.dat','d',False),('previous-g.dat','g',False),
                 ('PrintUI-d.dat','d',True),('PrintUI-g.dat','g',True),
                 ('previous-d.dat','d',True),('previous-g.dat','g',True)])
+
+    def test_unavailable_protected_helper_blocks_before_uac(self):
+        kit=self.kit()
+        with patch.object(kit.e,'verified_helper',side_effect=ValueError('Protected helper required')), \
+             patch.object(kit.e.C,'WinDLL',create=True) as windows:
+            with self.assertRaisesRegex(ValueError,'Protected helper required'):
+                kit.e.elevate('install',Path('example.zip'),['1'])
+            windows.assert_not_called()
+
+    def test_uac_launch_references_only_protected_runtime_and_script(self):
+        import ctypes
+        kit=self.kit()
+        temp=Path('Protected')
+        exe=temp/'Runtime'/'pythonw.exe'
+        script=temp/'label_suite'/'printer_kit'/'PrinterKit.py'
+        shell=MagicMock(); kernel=MagicMock()
+        recorded=[]
+        def launch(info):
+            i=info._obj
+            recorded.append((i.verb,i.file,i.params,i.cwd))
+            i.process=1
+            return 1
+        shell.ShellExecuteExW.side_effect=launch
+        with patch.object(kit.e,'verified_helper',return_value=(temp,exe,script)), \
+             patch.object(kit.e.a,'digest',return_value='0'*64), \
+             patch.object(kit.e.C,'WinDLL',return_value=shell,create=True), \
+             patch.object(ctypes,'windll',MagicMock(kernel32=kernel),create=True):
+            kit.e.elevate('install',Path('example.zip'),['1'])
+        self.assertEqual(len(recorded),1)
+        verb,file,args,cwd=recorded[0]
+        self.assertEqual((verb,file,cwd),('runas',str(exe),str(temp)))
+        self.assertIn('-I -S -B',args)
+        self.assertIn(str(script),args)
+
+    def test_driver_export_does_not_use_protected_helper(self):
+        kit=self.kit()
+        with patch.object(kit.e,'verified_helper') as helper:
+            with self.assertRaisesRegex(ValueError,'Only printer installation'):
+                kit.e.elevate('bundle',Path('example.zip'),['1'])
+            helper.assert_not_called()
+
+    def test_user_owned_helper_is_refused_before_elevation(self):
+        kit=self.kit()
+        program=Path('/program')
+        home=program/'helper'
+        stage=home/'version'
+        access=MagicMock()
+        access.check.side_effect=ValueError('Writable helper')
+        with patch.object(kit.guard,'helper_paths',return_value=(program,home,stage,stage/'pythonw.exe',stage/'PrinterKit.py')), \
+             patch.object(kit.guard,'Access',return_value=access),patch.object(kit.guard,'plain'):
+            with self.assertRaisesRegex(ValueError,'protected Printer Kit helper'):
+                kit.guard.verified_helper()
+        access.check.assert_called_once()
+
+
+    def test_machine_install_preflights_entire_selection_before_any_changes(self):
+        kit=self.kit()
+        window=MagicMock()
+        records=[{'name':'First'},{'name':'Second'}]
+        with patch.object(kit.e,'preflight_install',side_effect=ValueError('Second queue conflicts')),patch.object(kit.e,'apply') as apply:
+            with self.assertRaisesRegex(ValueError,'conflicts'):
+                kit.Window.apply_many(window,Path('root'),records,False)
+            apply.assert_not_called()
+
+    def test_failed_machine_install_stops_before_the_next_queue(self):
+        kit=self.kit()
+        window=MagicMock()
+        records=[{'name':'First'},{'name':'Second'}]
+        with patch.object(kit.e,'preflight_install'),patch.object(kit.e,'apply',side_effect=OSError('Simulated printer failure')) as apply:
+            with self.assertRaisesRegex(RuntimeError,'Not attempted: Second'):
+                kit.Window.apply_many(window,Path('root'),records,False)
+            self.assertEqual(apply.call_count,1)
+
+    def test_new_unused_queue_is_rolled_back_without_removing_shared_objects(self):
+        import tempfile
+        kit=self.kit()
+        record=dict(id='1',name='Demo queue',driver='Demo driver',version='1',
+            port=dict(Name='Demo Port',Protocol=1,HostAddress='printer.example.invalid',PortNumber=9100))
+        with tempfile.TemporaryDirectory() as t:
+            root=Path(t);sub=root/'1';sub.mkdir()
+            for flag in ('d','g'):(sub/f'PrintUI-{flag}.dat').write_bytes(b'demo')
+            created=MagicMock();created.remove_if_unused.return_value=True
+            with patch.object(kit.e,'windows',side_effect=[[],[{'queue':created,'driver_added':True,'port_added':True}]]),                  patch.object(kit.e,'ui',side_effect=RuntimeError('Simulated defaults failure')):
+                with self.assertRaisesRegex(RuntimeError,'new unused queue was removed'):
+                    kit.e.apply(root,record,False,lambda *_:None)
+                created.remove_if_unused.assert_called_once()
+                created.close.assert_called_once()

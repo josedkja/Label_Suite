@@ -2,10 +2,16 @@ import csv,os,sys,subprocess,json,ctypes as C,tempfile,shutil
 from pathlib import Path
 import archive as a
 APP=Path(__file__).resolve().parent
-SYS=Path(os.environ.get('SystemRoot',r'C:\Windows'))/'System32'
+from protected import system_directory, verified_helper
+SYS=system_directory() if os.name=='nt' else Path('/unused-windows-system-directory')
 
 def run(args):
-    p=subprocess.run([str(x) for x in args],capture_output=True,creationflags=0x08000000,timeout=300)
+    env=None
+    if len(sys.argv)>1 and sys.argv[1]=='install':
+        temp=tempfile.gettempdir()
+        env={'SystemRoot':str(SYS.parent),'WINDIR':str(SYS.parent),'PATH':str(SYS),
+             'TEMP':temp,'TMP':temp,'ComSpec':str(SYS/'cmd.exe')}
+    p=subprocess.run([str(x) for x in args],capture_output=True,creationflags=0x08000000,timeout=300,env=env)
     if p.returncode:raise RuntimeError((p.stderr or p.stdout).decode('utf-8','replace').strip()[:700] or f'Windows error {p.returncode}')
     return p.stdout.decode('utf-8-sig','replace')
 
@@ -15,6 +21,7 @@ def windows(action,data=None,base=None):
     if action=='drivers':return native.drivers()
     if action=='details':return native.details(data['name'],base)
     if action=='install':return [native.install(data,run)]
+    if action=='preflight':return native.preflight(data)
     if action=='lookup':return [str(native.inf_path(SYS.parent/'INF'/data['oem'],False))]
     if action=='verify':
         name=data['name']
@@ -28,7 +35,7 @@ def windows(action,data=None,base=None):
 
 def ui(r,file,flags,restore=False):
     if restore and (not file.exists() or not file.stat().st_size):raise ValueError('Missing '+file.name)
-    run([SYS/'rundll32.exe','printui.dll,PrintUIEntry','/Sr' if restore else '/Ss','/q','/n',r['name'],'/a',file,*flags])
+    run([SYS/'rundll32.exe',str(SYS/'printui.dll')+',PrintUIEntry','/Sr' if restore else '/Ss','/q','/n',r['name'],'/a',file,*flags])
     if not file.exists() or not file.stat().st_size:raise RuntimeError('PrintUI failed for '+file.name)
 
 def save(root,rows):
@@ -122,6 +129,42 @@ def bundle(root,rows,log):
                            'Use Settings only or ask IT for the official driver package.\n\n'+'\n'.join(failures))
     save(root,rows)
 
+def install_request(root,r):
+    p=r.get('port')
+    if not isinstance(p,dict) or p.get('Protocol') not in (1,2) or not p.get('HostAddress') or not p.get('Name') or type(p.get('PortNumber')) is not int or not 1<=p['PortNumber']<=65535 or (p['Protocol']==2 and not p.get('Queue')):
+        raise ValueError('Incomplete or unsupported TCP/IP port')
+    sub=root/r['id']
+    parts=[('global.dat','dg')] if r.get('kind')=='v1' else [('PrintUI-d.dat','d'),('PrintUI-g.dat','g')]
+    for n,_ in parts:
+        if not (sub/n).is_file() or not (sub/n).stat().st_size:raise ValueError('Missing or empty '+n)
+    inf=str((sub/r['inf']).resolve()) if r.get('inf') else None
+    return dict(name=r['name'],driver=r['driver'],port=p,version=r['version'],inf=inf),parts
+
+
+def preflight_install(root,rows):
+    """Fail the whole selection before making any changes on predictable errors."""
+    names=set();ports={};drivers={}
+    for r in rows:
+        request,_=install_request(root,r)
+        name=r['name'].casefold();key=r['port']['Name'].casefold();driver=r['driver'].casefold()
+        if name in names:raise ValueError('Two selected rows use the same printer queue name')
+        names.add(name)
+        if key in ports and ports[key]!=r['port']:
+            raise ValueError('Two selected rows use conflicting settings for one port')
+        ports[key]=r['port']
+        if driver in drivers and drivers[driver]!=r['version']:
+            raise ValueError('Two selected rows need different versions of the same driver')
+        drivers[driver]=r['version']
+        try:windows('preflight',request)
+        except (OSError,ValueError,RuntimeError) as error:
+            raise ValueError(f"{r['name']}: {error}. No selected queue was changed.") from error
+
+
+def grant_helper_read(path):
+    # This is a newly staged private copy, not the source archive or its folder.
+    run([SYS/'icacls.exe',path,'/grant','*S-1-5-32-544:(R)'])
+
+
 def apply(root,r,personal,log):
     sub=root/r['id'];v1=r.get('kind')=='v1'
     if personal:
@@ -131,13 +174,8 @@ def apply(root,r,personal,log):
             raise ValueError('Install matching queue, port and driver first')
         ui(r,sub/('user.dat' if v1 else 'PrintUI-u.dat'),'u',True)
     else:
-        p=r['port']
-        if not p or p['Protocol'] not in (1,2) or not p['HostAddress'] or not p['Name'] or not 1<=int(p['PortNumber'])<=65535 or (p['Protocol']==2 and not p.get('Queue')):
-            raise ValueError('Incomplete or unsupported TCP/IP port')
-        parts=[('global.dat','dg')] if v1 else [('PrintUI-d.dat','d'),('PrintUI-g.dat','g')]
-        for n,_ in parts:
-            if not (sub/n).stat().st_size:raise ValueError('Empty '+n)
-        inf=str((sub/r['inf']).resolve()) if r.get('inf') else None
+        request,parts=install_request(root,r)
+        p=request['port']
         existing=next((q for q in windows('list') if q['name'].casefold()==r['name'].casefold()),None)
         with tempfile.TemporaryDirectory() as backup:
             flags=('d','g')
@@ -147,26 +185,42 @@ def apply(root,r,personal,log):
                     raise ValueError('Existing queue, driver version or port conflicts; nothing changed')
                 for file,flag in backups:ui(r,file,flag)
             try:
-                log(windows('install',dict(name=r['name'],driver=r['driver'],port=p,version=r['version'],inf=inf))[0])
+                change=windows('install',request)[0]
+                created=change.get('queue') if isinstance(change,dict) else None
+                if isinstance(change,dict):
+                    log('Machine changes: '+('new queue' if created else 'existing queue')+
+                        ('; driver registered' if change['driver_added'] else '; existing driver')+
+                        ('; port added' if change['port_added'] else '; existing port'))
+                else:log(change)
             except (OSError,RuntimeError,ValueError) as error:
                 raise RuntimeError(f'Installation did not finish: {error}. Verify the driver, port and queue before retrying.') from error
             try:
                 for n,flag in parts:ui(r,sub/n,flag,True)
+                if created:log('New queue created and machine defaults applied.')
             except (OSError,RuntimeError,ValueError) as error:
                 if not existing:
-                    raise RuntimeError(f'The new queue was created, but defaults were not fully restored: {error}. Review the queue in Windows before retrying.') from error
+                    try:removed=bool(created and created.remove_if_unused())
+                    except (OSError,RuntimeError,ValueError):removed=False
+                    state='The new unused queue was removed.' if removed else 'The new queue may remain; check it before use.'
+                    raise RuntimeError(f'Defaults not fully restored: {error}. {state} Shared ports and drivers are retained.') from error
                 restored=True
                 for file,flag in backups:
                     try:ui(r,file,flag,True)
                     except (OSError,RuntimeError,ValueError):restored=False
                 state='Windows accepted the previous defaults; verify the queue.' if restored else 'Previous defaults could not be fully restored; verify the queue before use.'
                 raise RuntimeError(f'Defaults failed: {error}. {state}') from error
+            finally:
+                if created:created.close()
+
     with tempfile.TemporaryDirectory() as t:
         actual=windows('verify',dict(name=r['name']),t)[0]
-        log('Current account: '+a.describe(actual))
-        diff=a.differences(r.get('media') or {},actual)
-        if not personal:
-            diff+=['machine '+k for k in a.differences(r.get('machine') or {},a.mode(Path(t)/'check.bin'))]
+        if personal:
+            log('Your preferences: '+a.describe(actual))
+            diff=a.differences(r.get('media') or {},actual)
+        else:
+            machine=a.mode(Path(t)/'check.bin')
+            log('Machine defaults: '+a.describe(machine)+'. Check the normal operator profile separately.')
+            diff=['machine '+k for k in a.differences(r.get('machine') or {},machine)]
         if diff:log('WARNING — review '+', '.join(diff))
         elif r.get('media'):log('Reported media matches. Test a physical label.')
         else:log('Check media manually. This export has no size reference.')
@@ -178,8 +232,9 @@ def elevate(action,path,ids):
         _fields_=[('size',w.DWORD),('mask',w.ULONG),('hwnd',w.HWND),('verb',w.LPCWSTR),('file',w.LPCWSTR),
                   ('params',w.LPCWSTR),('cwd',w.LPCWSTR),('show',C.c_int),('inst',w.HINSTANCE),('idl',C.c_void_p),
                   ('cls',w.LPCWSTR),('key',w.HKEY),('hot',w.DWORD),('icon',w.HANDLE),('process',w.HANDLE)]
-    args=['-I','-B',str(APP/'PrinterKit.py'),action,str(path),a.digest(path),','.join(ids)]
-    info=Info(C.sizeof(Info),0x40|0x100,None,'runas',sys.executable,subprocess.list2cmdline(args),str(APP),1)
+    stage,executable,script=verified_helper()
+    args=['-I','-S','-B',str(script),action,str(path),a.digest(path),','.join(ids)]
+    info=Info(C.sizeof(Info),0x40|0x100,None,'runas',str(executable),subprocess.list2cmdline(args),str(stage),1)
     shell=C.WinDLL('shell32',use_last_error=True)
     if not shell.ShellExecuteExW(C.byref(info)):raise C.WinError(C.get_last_error())
     k=C.windll.kernel32

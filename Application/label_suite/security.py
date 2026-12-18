@@ -89,14 +89,14 @@ def private_defaults(settings):
     return {**settings,**{key:{k:encode(v) for k,v in settings.get(key,{}).items()}
                           for key in ('printers','designer_printers')}}
 
-def restore_defaults(settings,installed):
+def restore_defaults(settings,installed,keep_missing=False):
     import hashlib
     def lookup(value):
         if not value.startswith('queue-v1:'):return value
         parts=value.split(':')
         if len(parts)!=3:return ''
         _,salt,expected=parts
-        return next((n for n in installed if hashlib.sha256((salt+n.casefold()).encode()).hexdigest()==expected),'')
+        return next((n for n in installed if hashlib.sha256((salt+n.casefold()).encode()).hexdigest()==expected),value if keep_missing else '')
     return {**settings,**{key:{k:lookup(v) for k,v in settings.get(key,{}).items()}
                           for key in ('printers','designer_printers')}}
 

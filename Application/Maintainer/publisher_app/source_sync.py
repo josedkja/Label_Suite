@@ -36,7 +36,7 @@ def source_files(package):
     number=package.number
     files['README.md']=f'''# Label Suite {number}
 
-Print labels and create QR codes on Windows x64. Label Suite includes Printer Kit and an optional Publisher for maintainers.
+Print labels and create QR codes on Windows x64. Label Suite includes Printer Kit and a credential-gated Publisher in Settings.
 
 **[Download the latest Windows release](https://github.com/josedkja/Label_Suite/releases/latest)** · [Application guide](Application/README.md) · [Release history](CHANGELOG.md) · [Privacy and security](SECURITY.md)
 
@@ -72,6 +72,22 @@ Keep printer exports, saved layouts, credentials and real user or device data ou
 Repository version **{number}** · [Published installers and release notes](https://github.com/josedkja/Label_Suite/releases)
 
 These highlights describe selected changes. A source commit can precede publication of its installer.
+
+## 3.0.55
+
+- Setup waits for verified startup, warns before discarding drafts or downgrading, and keeps the editor available when printer discovery fails. Visitor batches show a total and render in the background. Printer Kit checks readiness and conflicts before writing, and uses the updated protected install helper.
+
+## 3.0.54
+
+- Setup uses a tighter header, shows the DKJA wordmark above Run Label Suite, and shows the live activity log by default. Install and Repair/Update behavior is unchanged.
+
+## 3.0.53
+
+- Setup installs Label Suite and its integrated Settings tools together with one shortcut and one progress window.
+
+## 3.0.52
+
+- Printer Kit installation requires a matching helper provisioned by IT in Program Files. Exports and personal preferences remain in the operator session.
 
 ## 3.0.51
 

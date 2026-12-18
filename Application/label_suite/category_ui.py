@@ -3,6 +3,12 @@ import tkinter as tk
 from tkinter import ttk,messagebox
 from .model import category_order,visible_categories,InputError
 from .label_stock import LABEL_STOCKS,stock_name,printer_for
+from .security import restore_defaults
+
+SAVED_UNAVAILABLE="Saved printer unavailable"
+
+def printer_caption(value):
+    return SAVED_UNAVAILABLE if value.startswith("queue-v1:") else value or "Choose manually"
 
 class CategoryDraft:
     def __init__(self,settings):
@@ -39,7 +45,7 @@ class CategoryList:
         self.designer_section=ttk.LabelFrame(parent,text='Label Designer — printers by label size',padding=10);self.designer_section.columnconfigure(1,weight=1);self.designer_choices={}
         for index,stock in enumerate(LABEL_STOCKS['Label Designer']):
             ttk.Label(self.designer_section,text=stock.replace(' x ',' × ')).grid(row=index,column=0,sticky='w',padx=(0,12),pady=4)
-            variable=tk.StringVar(value=self.designer_printers.get(stock,'Choose manually') or 'Choose manually')
+            variable=tk.StringVar(value=printer_caption(self.designer_printers.get(stock,'')))
             if stock not in self.designer_printers:variable.set('Use category default')
             box=ttk.Combobox(self.designer_section,textvariable=variable,state='readonly');box.grid(row=index,column=1,sticky='ew',pady=4)
             box.bind('<<ComboboxSelected>>',lambda event,size=stock:self.designer_printer_changed(size));self.designer_choices[stock]=(variable,box)
@@ -49,7 +55,7 @@ class CategoryList:
     def selection(self,event=None):
         selected=self.view.selection()
         if not selected:return
-        name=selected[0];self.selected=name;self.printer_value.set(self.printers.get(name,'') or 'Choose manually');self.refresh_printers(self.installed);enabled=self.draft.enabled[name]
+        name=selected[0];self.selected=name;self.printer_value.set(printer_caption(self.printers.get(name,'')));self.refresh_printers(self.installed);enabled=self.draft.enabled[name]
         self.printer_label.configure(text='Category default printer' if name=='Label Designer' else 'Default printer')
         if name=='Label Designer':self.designer_section.pack(fill='x',pady=(10,0))
         else:self.designer_section.pack_forget()
@@ -76,19 +82,31 @@ class CategoryList:
         if self.dragged and target and target!=self.dragged:
             index=self.draft.order.index(target);self.draft.move(self.dragged,index);self.view.move(self.dragged,'',index);self.view.see(self.dragged)
     def refresh_printers(self,printers):
-        self.installed=list(printers);value=self.printer_value.get();items=['Choose manually']+self.installed
-        if value and value not in items:items.append(value)
-        self.printer_box.configure(values=items)
-        for variable,box in self.designer_choices.values():
+        self.installed=list(printers)
+        resolved=restore_defaults({'printers':self.printers,'designer_printers':self.designer_printers},self.installed,keep_missing=True)
+        changed=resolved['printers']!=self.printers or resolved['designer_printers']!=self.designer_printers
+        self.printers=resolved['printers'];self.designer_printers=resolved['designer_printers']
+        value=printer_caption(self.printers.get(self.selected,''))
+        items=['Choose manually']+self.installed
+        if value not in items:items.append(value)
+        self.printer_box.configure(values=items);self.printer_value.set(value)
+        for stock,(variable,box) in self.designer_choices.items():
+            value=printer_caption(self.designer_printers[stock]) if stock in self.designer_printers else 'Use category default'
             choices=['Use category default','Choose manually']+self.installed
-            if variable.get() not in choices:choices.append(variable.get())
-            box.configure(values=choices)
+            if value not in choices:choices.append(value)
+            box.configure(values=choices);variable.set(value)
+        if changed:
+            for name in self.draft.order:self.view.item(name,values=self.row_values(name))
+
     def printer_changed(self,event=None):
         if not self.selected:return
-        value=self.printer_value.get();self.printers[self.selected]='' if value=='Choose manually' else value
+        value=self.printer_value.get()
+        if value==SAVED_UNAVAILABLE:return
+        self.printers[self.selected]='' if value=='Choose manually' else value
         self.view.item(self.selected,values=self.row_values(self.selected))
     def designer_printer_changed(self,stock):
         value=self.designer_choices[stock][0].get()
+        if value==SAVED_UNAVAILABLE:return
         if value=='Use category default':self.designer_printers.pop(stock,None)
         else:self.designer_printers[stock]='' if value=='Choose manually' else value
         self.view.item('Label Designer',values=self.row_values('Label Designer'))
@@ -97,6 +115,6 @@ class CategoryList:
         if self.selected and value in LABEL_STOCKS[self.selected]:self.stocks[self.selected]=value;self.view.item(self.selected,values=self.row_values(self.selected))
     def row_values(self,name):
         default=printer_for({'printers':self.printers,'designer_printers':self.designer_printers},name,self.stocks[name])
-        return ('✓ Enabled' if self.draft.enabled[name] else 'Disabled',default or 'Choose manually',self.stocks[name])
+        return ('✓ Enabled' if self.draft.enabled[name] else 'Disabled',printer_caption(default),self.stocks[name])
     def snapshot(self):
         return {**self.draft.snapshot(),'printers':dict(self.printers),'stocks':dict(self.stocks),'designer_printers':dict(self.designer_printers)}

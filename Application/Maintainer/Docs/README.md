@@ -1,11 +1,11 @@
 # Publisher setup and credentials
 
-This optional Windows x64 component publishes full installer ZIPs to
-josedkja/Label_Suite. Select it only on the maintainer's PC. It shares Label Suite's private Python/Tcl/Tk runtime; no administrator elevation is requested.
+Publisher is built into Label Suite Settings. It publishes full installer ZIPs to
+josedkja/Label_Suite only after a maintainer configures a local credential and confirms publication. Setup itself does not publish or request elevation.
 
 ## One-time setup on your PC
 
-1. Extract the complete all-in-one ZIP, run Label_Suite_Installer.cmd, select Maintainer Publisher and choose Install or Repair/Update. Then open Label Suite Publisher from its Desktop/Start menu shortcut.
+1. Extract the complete all-in-one ZIP, run Label_Suite_Installer.cmd, choose Install or Repair/Update, then open Label Suite and go to Settings → Publisher.
 2. In GitHub Settings → Developer settings → Personal access tokens → Fine-grained
    tokens, create an expiring token restricted to ONLY josedkja/Label_Suite.
    Grant repository Contents: Read and write. Organization policies may require
@@ -22,7 +22,7 @@ process memory during an unlocked publish. Close the tool after use.
 
 ## Publish a release
 
-Open **Settings → Publisher** or use the Publisher shortcut. Follow the [release checklist](../../Docs/PUBLISHER-SOURCE-UPDATES.md) to review the full ZIP, commit managed source and publish the installer. If an upload fails, inspect both the source commit and the draft before retrying.
+Open **Settings → Publisher**. Follow the [release checklist](../../Docs/PUBLISHER-SOURCE-UPDATES.md) to review the full ZIP, commit managed source and publish the installer. If an upload fails, inspect both the source commit and the draft before retrying.
 
 ## Credentials and recovery
 

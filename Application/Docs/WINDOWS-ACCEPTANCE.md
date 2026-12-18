@@ -2,7 +2,7 @@
 
 Use a test Windows x64 PC with the intended Brother/Zebra drivers before broad deployment.
 
-1. Install/Repair/Update/Remove and Run: confirm per-user installation, no requested UAC, early graceful app closure, visible progress/results and no leftover console. Publisher starts unchecked but an existing installed Publisher is retained by repair.
+1. Install/Repair/Update/Remove and Run: confirm per-user installation, no requested UAC, early graceful app closure, visible progress/results and no leftover console. Setup uses one integrated action and creates one app shortcut. Both tools remain closed during install, update and removal. Confirm the live setup log is visible by default and Hide details can collapse it.
 2. Setup contention: open competing setup windows and verify visible waiting, bounded Needs attention, and no file replacement before obtaining the setup lock. Maintenance must not hold setup while scanning/verifying caches.
 3. Startup cleanup: perform an update, confirm the new version and installed-file verification, then verify old owned version caches/recovery copies disappear. Protect active helpers, newer/uncompleted downloads, user settings, printer defaults, inventory, credentials and saved layouts.
 4. File locks and failed update: launch the old client from its installed shortcut, then update. Confirm setup uses its extracted/cache working folder, closes the old process and replaces the folder. Hold a controlled sharing lock briefly to verify retries; hold it past the retry limit to verify a clear failure and unchanged/restored installation. Test the two-panel log/result layout at 720x600 and larger windows, 100–200% DPI, and long failures; all text must remain readable or scrollable. inject file-copy, metadata, restart or verification failure. Keep the error visible and recovery intact. A stale successful-start marker must not authorize deletion of the pending transaction's recovery copy.
@@ -17,12 +17,19 @@ Use a test Windows x64 PC with the intended Brother/Zebra drivers before broad d
 
 Release acceptance is incomplete until these checks are performed on Windows and physical output is reviewed.
 
+## Seamless setup checks
+
+- [ ] Make the Windows printer list temporarily unavailable on a test PC; the editor must still open and allow preview/QR export. Restore printer access and confirm Refresh recovers the saved selections.
+- [ ] With a fictional unsaved label, fetch an update. Decline restart, save or export the label, and retry. The updater must remain open until the exact new instance confirms startup.
+- [ ] Verify Visitor batch confirmation includes count, printer and size; no submitted job if declined. Test the 2,000-label per-job cap without physically printing a large batch.
+
 ## Integrated tools
 
 - [ ] Use fictional labels and a test printer. Export multiple checked queues. Confirm both export actions choose and save a local ZIP in the ordinary operator session without a UAC prompt. If the Driver Store package is not readable, no ZIP is replaced.
 - [ ] On a test PC, install one selected queue from a trusted export, using a separate admin credential at the UAC prompt. Confirm cancel at the selection dialog does not invoke UAC. Verify the port, driver, label dimensions and orientation. Print a sample and confirm unchecked queues were untouched.
+- [ ] Confirm missing or user-writable helper cases fail before UAC; do not use a user folder as a workaround. With the protected helper installed, verify its Program Files runtime starts, stays isolated, requests only one UAC approval, and opens the private work area under Program Files. Confirm the separately signed-in operator can export and reapply only personal settings without elevation.
 - [ ] Close Printer Kit, update the suite and reopen both tools. Verify saved layouts, printer selections and existing queues.
-- [ ] Check Publisher availability with and without the optional component. Cancel before the final upload and verify no source or release was published.
+- [ ] Check Publisher is available under Settings and still requires a configured credential and explicit confirmation. Cancel before the final upload and verify no source or release was published.
 
 
 ---

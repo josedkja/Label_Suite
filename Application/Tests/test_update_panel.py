@@ -31,3 +31,20 @@ class PanelTests(unittest.TestCase):
         ui=self.panel();ui.package=Path('package');ui.release=SimpleNamespace(number='9.0.0')
         UpdatePanel.handoff(ui);self.assertEqual(ui.worker.call_args.args[1],'launched');ui.suite.close.assert_not_called()
         ui.events.put(('launched',object()));UpdatePanel.poll(ui);ui.suite.close.assert_called_once();ui.parent.after.assert_not_called()
+
+
+    def test_draft_prompt_cancel_keeps_download_without_launching(self):
+        ui=self.panel();ui.package=Path('package');ui.release=SimpleNamespace(number='9.0.0')
+        ui.suite.has_unsaved_labels=Mock(return_value=True)
+        with patch('label_suite.update_ui.messagebox.askyesno',return_value=False):
+            UpdatePanel.handoff(ui)
+        ui.worker.assert_not_called()
+        self.assertEqual(ui.package,Path('package'))
+
+
+    def test_reopening_updates_does_not_redownload_waiting_package(self):
+        ui=self.panel();ui.package=Path('verified');ui.release=SimpleNamespace(number='9.0.0')
+        UpdatePanel.on_open(ui)
+        self.assertEqual(ui.package,Path('verified'))
+        ui.worker.assert_not_called()
+        ui.apply.configure.assert_called_with(state='normal')

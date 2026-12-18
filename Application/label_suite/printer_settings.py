@@ -10,7 +10,7 @@ def launch(package,mode):
     if mode not in ('install','export'):raise ValueError('Unsupported printer action')
     kit=local(package/'label_suite'/'printer_kit')
     tree(kit)
-    for name in ('PrinterKit.py','archive.py','engine.py','native.py'):
+    for name in ('PrinterKit.py','archive.py','engine.py','native.py','protected.py'):
         if not local(kit/name).is_file():raise ValueError('Incomplete Printer Kit')
     exe=local(Path(sys.executable).with_name('pythonw.exe'))
     return subprocess.Popen([str(exe),'-I','-B',str(kit/'PrinterKit.py'),'--'+mode],
@@ -27,7 +27,7 @@ def printer_panel(page,owner,package,refresh,suite=None):
             return
         for button in controls:button.state(['!disabled'])
         refresh()
-        note.set('Printer Kit closed. Review Categories & printers to assign label defaults.' if proc.returncode==0 else 'Printer Kit closed with an error. Check the Printer Kit logs.')
+        note.set('Printer Kit closed. Review Categories & printers to assign label defaults.' if proc.returncode==0 else 'Printer Kit closed with an error. Reopen it and check the activity window.')
     def start(mode):
         if suite is not None and (kit_running(suite) or getattr(suite,'updating_kit',False)):
             messagebox.showinfo('Printer Kit','Close the existing Printer Kit or wait for the update to finish.',parent=owner)
@@ -41,7 +41,7 @@ def printer_panel(page,owner,package,refresh,suite=None):
         note.set('Printer Kit is open. Close its window to refresh your printer list.')
         owner.after(600,wait,proc)
     for i,(mode,label,detail) in enumerate([
-        ('install','Install printers','Open a trusted ZIP and select printers to install or restore.'),
+        ('install','Install printers','Open a trusted ZIP. Machine installs require the IT-managed helper; personal preferences do not.'),
         ('export','Export printers','Select printers on this PC. Save settings alone or include readable driver packages.')]):
         b=ttk.Button(box,text=label,style='Primary.TButton',command=lambda action=mode:start(action))
         b.grid(row=i,column=0,sticky='ew',padx=(0,16),pady=10)

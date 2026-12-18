@@ -14,7 +14,7 @@ Contact the repository owner privately. Include the suite version, the action th
 | Docu Cam | Serial numbers, timestamps and copy counts are stored locally. |
 | Printer Kit | Explicit exports can contain IP addresses, driver settings and driver files. Transfer privately and install only trusted exports. |
 
-Windows and printer drivers can retain spool jobs independently. Review diagnostic exports before sharing them. Per-user setup does not request elevation. Driver export and printer installation can prompt for administrator approval.
+Windows and printer drivers can retain spool jobs independently. Review diagnostic exports before sharing them. Per-user setup does not request elevation. Only selected printer installation prompts for administrator approval; exports and personal preferences use the signed-in operator.
 
 ## Release controls
 

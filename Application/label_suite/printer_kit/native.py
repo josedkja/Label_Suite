@@ -4,6 +4,7 @@ from contextlib import contextmanager
 from pathlib import Path
 import csv, os, re, struct
 import archive
+from protected import system_directory
 
 P=c.c_void_p
 U=c.c_uint32
@@ -11,11 +12,11 @@ S=c.c_wchar_p
 W=c.c_wchar
 REF=c.byref
 SIZE=c.sizeof
-SYSTEM=Path(os.environ.get('SystemRoot',r'C:\Windows'))/'System32'
+SYSTEM=system_directory() if os.name=='nt' else Path('/unused-windows-system-directory')
 if os.name=='nt':
     import winreg
-    spool=c.WinDLL('winspool.drv',use_last_error=True)
-    setup=c.WinDLL('setupapi.dll',use_last_error=True)
+    spool=c.WinDLL('winspool.drv',use_last_error=True,winmode=0x800)
+    setup=c.WinDLL('setupapi.dll',use_last_error=True,winmode=0x800)
     spool.AddPrinterW.restype=P
     spool.DeviceCapabilitiesW.restype=c.c_int
 
@@ -178,29 +179,58 @@ def ensure_port(p,create):
     if not ensure_port(p,False):raise ValueError('Port not found after creation')
     return True
 
-def install(r,run):
+def preflight(r):
     name=r['name'];p=r['port'];driver=r['driver']
-    def find():
-        q=next((x for x in queues(False) if x['name'].casefold()==name.casefold()),None)
-        if q and (q['driver']!=driver or q['portname']!=p['Name']):raise ValueError('Printer name conflict')
-        return q
-    def active():return next((d for d in drivers() if d['name'].casefold()==driver.casefold()),None)
     if any(not isinstance(v,str) or not v or chr(0) in v for v in (name,driver,p['Name'],p['HostAddress'])) or any(chr(92) in v for v in (name,p['Name'])):
         raise ValueError('Only local TCP/IP queues can be installed')
-    q=find();ensure_port(p,False)
-    d=active()
+    for value,limit in ((p['Name'],64),(p['HostAddress'],49),(p.get('SNMPCommunity') or '',33),(p.get('Queue') or '',33)):
+        if not isinstance(value,str) or len(value.encode('utf-16-le'))>=limit*2 or any(ord(c)<32 for c in value):
+            raise ValueError('Invalid TCP/IP port data')
+    q=next((x for x in queues(False) if x['name'].casefold()==name.casefold()),None)
+    if q and (q['driver']!=driver or q['portname']!=p['Name']):raise ValueError('Printer name conflict')
+    port_exists=ensure_port(p,False)
+    d=next((item for item in drivers() if item['name'].casefold()==driver.casefold()),None)
+    if not d and not r.get('inf'):raise ValueError('Driver missing. Obtain the signed matching driver or export with drivers first.')
+    if d and d['version']!=r['version']:raise ValueError('Installed driver version conflicts with the package')
+    return q,port_exists,d
+
+
+class NewQueue:
+    """Hold the handle returned by AddPrinter; never delete by a supplied name."""
+    def __init__(self,handle):
+        self.handle=P(handle)
+    def close(self):
+        if self.handle:
+            spool.ClosePrinter(self.handle)
+            self.handle=None
+    def remove_if_unused(self):
+        needed=U()
+        spool.GetPrinterW(self.handle,2,None,0,REF(needed))
+        if not SIZE(Queue)<=needed.value<=16*1024*1024:return False
+        buf=c.create_string_buffer(needed.value)
+        check(spool.GetPrinterW(self.handle,2,buf,SIZE(buf),REF(needed)))
+        q=Queue.from_buffer(buf)
+        if q.jobs or q.attributes & 8:return False
+        check(spool.DeletePrinter(self.handle))
+        return True
+
+
+def install(r,run):
+    name=r['name'];p=r['port'];driver=r['driver']
+    q,port_exists,d=preflight(r)
+    added=not d
+    def active():return next((item for item in drivers() if item['name'].casefold()==driver.casefold()),None)
     if not d:
-        if not r.get('inf'):raise ValueError('Driver missing. Export with drivers first.')
         run([SYSTEM/'pnputil.exe','/add-driver',r['inf']])
         if not active():
-            run([SYSTEM/'rundll32.exe','printui.dll,PrintUIEntry','/ia','/q','/m',driver,'/f',r['inf']])
+            run([SYSTEM/'rundll32.exe',str(SYSTEM/'printui.dll')+',PrintUIEntry','/ia','/q','/m',driver,'/f',r['inf']])
         d=active()
     if not d or d['version']!=r['version']:raise ValueError('Matching driver version could not be registered')
     ensure_port(p,True)
+    created=None
     if not q:
         info=Queue();info.name=name;info.port=p['Name'];info.driver=driver
         info.processor='winprint';info.datatype='RAW';info.attributes=64
-        handle=spool.AddPrinterW(None,2,REF(info))
-        check(handle);spool.ClosePrinter(P(handle))
-    if not find():raise ValueError('Printer not found after creation')
-    return 'Queue, driver version and port verified'
+        handle=spool.AddPrinterW(None,2,REF(info));check(handle)
+        created=NewQueue(handle)
+    return {'queue':created,'driver_added':added,'port_added':not port_exists}

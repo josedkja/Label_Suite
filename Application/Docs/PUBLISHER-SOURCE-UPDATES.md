@@ -3,8 +3,8 @@
 [Set up Publisher](../Maintainer/Docs/README.md) on the maintainer PC. Use the Publisher that matches the release inventory. The default branch must accept normal commits from your account.
 
 ## Review and publish
-1. Update the optional Publisher using the full installer. If already installed, Repair/Update retains and updates it. For a new Publisher installation, explicitly check Maintainer Publisher.
-2. Open Settings > Publisher on a maintainer installation or use the standalone Label Suite Publisher shortcut, select the full release ZIP, enter the locally configured publishing password, and select Upload source & publish.
+1. Install or repair Label Suite using the full installer. Publisher updates with the suite; open it from Settings and configure your maintainer credential separately.
+2. Open Settings > Publisher as the maintainer, select the full release ZIP, enter the publishing password you chose in Set up publishing (not the GitHub token), and select Upload source & publish.
 3. The confirmation covers both source commits and release publication. Verify the version and repository before continuing. Never paste your token or password into chat or a public issue.
 4. Confirm the final published result, the repository README/version and source commit, the release tag, and the installer asset. GitHub's generated Source code ZIP is source-only; end users still need the Full-Windows-x64 ZIP.
 

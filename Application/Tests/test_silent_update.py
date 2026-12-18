@@ -77,3 +77,19 @@ class SilentUpdateTests(unittest.TestCase):
         UpdatePanel.handoff(window)
         with patch.object(updates,'launch') as launch:window.worker.call_args.args[0]();launch.assert_called_once_with(Path('package'),silent=True,number='9.0.0')
         window.suite.close.assert_not_called()
+
+
+    def test_restart_waits_for_exact_verified_installation(self):
+        import json
+        with tempfile.TemporaryDirectory() as t:
+            marker=Path(t)/'VerifiedInstall.json'
+            process=Mock();process.poll.return_value=None
+            with patch.object(s,'data_path',return_value=marker),patch.object(s.time,'monotonic',return_value=10):
+                self.assertEqual(s.startup_state(process,'a'*32,20),'waiting')
+                marker.write_text(json.dumps({'version':s.VERSION,'install_id':'b'*32}))
+                self.assertEqual(s.startup_state(process,'a'*32,20),'waiting')
+                self.assertEqual(s.startup_state(process,'a'*32,5),'timeout')
+                marker.write_text(json.dumps({'version':s.VERSION,'install_id':'a'*32}))
+                self.assertEqual(s.startup_state(process,'a'*32,20),'ready')
+                process.poll.return_value=1
+                self.assertEqual(s.startup_state(process,'a'*32,20),'failed')

@@ -17,9 +17,25 @@ def failure_summary(exc):
         return f'Windows is keeping an application file or folder open (code {code}). Close other Label Suite installer/update windows, then retry Repair/Update from the extracted bundle. Any existing recovery copy is retained.'
     return f'Operation failed ({type(exc).__name__}; Windows code {code}). Review the last activity below or save the log, then retry Repair/Update from the extracted bundle.'
 
+def setup_logo(parent,package):
+    """Display the existing school wordmark without adding a Windows dependency."""
+    from .windows import API
+    from .windows import scaled
+    api=None
+    try:
+        api=API()
+        source=api.load_image(local(package/'Media'/'DKJA-Logo.jpg'))
+        target=scaled(api,source,168,36)
+        return tk.PhotoImage(master=parent,data=target.ppm(),format='PPM')
+    except (OSError,ValueError,tk.TclError):
+        return None
+    finally:
+        if api is not None:api.shutdown()
+
+
 class ProgressWindow:
-    def __init__(self,title='Label Suite Setup'):
-        self.root=tk.Tk();self.root.title(title);self.root.geometry(f'{min(1040,self.root.winfo_screenwidth()-80)}x{min(760,self.root.winfo_screenheight()-100)}');self.root.minsize(720,min(600,self.root.winfo_screenheight()-100))
+    def __init__(self,title='Label Suite Setup',compact=False):
+        self.root=tk.Tk();self.root.title(title);self.root.geometry(f'{min(940,self.root.winfo_screenwidth()-80)}x{min(625 if compact else 760,self.root.winfo_screenheight()-100)}');self.root.minsize(min(620,self.root.winfo_screenwidth()-80),min(440,self.root.winfo_screenheight()-100))
         try:self.root.iconbitmap(default=str(local(Path(__file__).absolute().parents[1]/'Media/DKJA-Label-Suite.ico')))
         except (OSError,ValueError,tk.TclError):pass
         self.root.configure(background='#f3f6fa');self.messages=queue.Queue();self.busy=False;self.lines=[];self.finished=None;self.last_activity='Ready';self.warning='';self.action_controls=[];self.final_report=''
@@ -27,18 +43,22 @@ class ProgressWindow:
         style.configure('TFrame',background='#f3f6fa');style.configure('TLabel',background='#f3f6fa',font=('Segoe UI',10))
         style.configure('TButton',font=('Segoe UI',10),padding=(14,8),background='white',foreground='#173b63',borderwidth=1,relief='solid',bordercolor='#cbd5e1',lightcolor='#cbd5e1',darkcolor='#cbd5e1')
         style.map('TButton',bordercolor=[('disabled','#e2e8f0'),('active','#bac9da')],lightcolor=[('disabled','#e2e8f0'),('active','#bac9da')],darkcolor=[('disabled','#e2e8f0'),('active','#bac9da')],background=[('active','#eaf1fa')])
-        frame=ttk.Frame(self.root,padding=22);frame.pack(fill='both',expand=True)
-        ttk.Label(frame,text='Label Suite',font=('Segoe UI',22,'bold'),foreground='#173b63').pack(anchor='w')
-        ttk.Label(frame,text=f'Setup • Version {VERSION} • Current user installation').pack(anchor='w',pady=(2,14))
-        self.options=ttk.Frame(frame);self.options.pack(fill='x')
-        self.status=tk.StringVar(value='Choose an action below.');status_label=ttk.Label(frame,textvariable=self.status,wraplength=700);status_label.pack(fill='x',pady=(16,8))
+        frame=ttk.Frame(self.root,padding=(18,12,18,16) if compact else 22);frame.pack(fill='both',expand=True)
+        self.header=header=ttk.Frame(frame);header.pack(fill='x')
+        header.columnconfigure(0,weight=1)
+        ttk.Label(header,text='Label Suite',font=('Segoe UI',22,'bold'),foreground='#173b63').grid(row=0,column=0,sticky='w')
+        ttk.Label(header,text=f'Setup • Version {VERSION} • Current user installation').grid(row=1,column=0,sticky='w',pady=(1,6 if compact else 14))
+        self.options=ttk.Frame(header);self.options.grid(row=3,column=0,sticky='ew')
+        self.status=tk.StringVar(value='Choose an action below.');status_label=ttk.Label(frame,textvariable=self.status,wraplength=700);status_label.pack(fill='x',pady=(8,5) if compact else (16,8))
         frame.bind('<Configure>',lambda e:status_label.configure(wraplength=max(300,e.width-44)))
         self.bar=ttk.Progressbar(frame,maximum=100);self.bar.pack(fill='x')
         self.percent=tk.StringVar(value='0%');ttk.Label(frame,textvariable=self.percent).pack(anchor='e')
         body=ttk.Frame(frame);body.pack(fill='both',expand=True,pady=(10,0))
         # Uniform columns allocate real width rather than letting long result
         # text squeeze the log down to its one-character requested width.
-        body.columnconfigure(0,weight=3,uniform='setup-panels');body.columnconfigure(1,weight=2,uniform='setup-panels');body.rowconfigure(0,weight=1)
+        body.columnconfigure(0,weight=3,uniform='setup-panels')
+        body.columnconfigure(1,weight=2,uniform='setup-panels')
+        body.rowconfigure(0,weight=1)
         left=ttk.Frame(body);left.grid(row=0,column=0,sticky='nsew',padx=(0,16))
         left.pack_propagate(False)
         ttk.Label(left,text='Activity log',font=('Segoe UI',10,'bold')).pack(anchor='w',pady=(0,5))
@@ -55,6 +75,17 @@ class ProgressWindow:
         self.result_text.pack(side='left',fill='both',expand=True);report_scroll.configure(command=self.result_text.yview)
         self.set_result('Choose Install, Repair/Update, or Remove. The final result will appear here.')
         foot=ttk.Frame(frame);foot.pack(fill='x',pady=(14,0))
+        if compact:
+            def details():
+                expanded=left.winfo_ismapped()
+                if expanded:left.grid_remove()
+                else:left.grid()
+                group='' if expanded else 'setup-panels'
+                body.columnconfigure(0,weight=0 if expanded else 3,uniform=group)
+                body.columnconfigure(1,weight=2,uniform=group)
+                toggle.configure(text='Show details' if expanded else 'Hide details')
+            toggle=ttk.Button(foot,text='Hide details',command=details)
+            toggle.pack(side='left',padx=(0,8))
         ttk.Button(foot,text='Save log…',command=self.save).pack(side='left')
         self.close=ttk.Button(foot,text='Close',command=self.dismiss);self.close.pack(side='right')
         self.root.protocol('WM_DELETE_WINDOW',self.dismiss);self.root.after(60,self.poll)
@@ -125,59 +156,68 @@ def can_run_suite(destination):
 
 
 def main(package):
-    from .setup import install,uninstall,prepare_working_directory
-    from .components import installed_components,publisher_available,remaining_components,LABELS
-    destination=local(known('data')/'Programs'/'DKJA'/'Label Suite');prepare_working_directory(package,destination)
-    ui=ProgressWindow()
-    choice_frame=ttk.LabelFrame(ui.options,text='Applications to install, repair/update or remove',padding=10);choice_frame.pack(fill='x',pady=(0,8))
-    current=installed_components(destination)
-    suite=tk.BooleanVar(value=current['suite'] if any(current.values()) else True)
-    publisher=tk.BooleanVar(value=False)
-    choices={'suite':suite,'publisher':publisher}
-    suite_box=ttk.Checkbutton(choice_frame,text='Label Suite — label printing and QR tools',variable=suite);suite_box.pack(anchor='w',pady=3)
-    publisher_box=ttk.Checkbutton(choice_frame,text='Maintainer Publisher — password-protected GitHub publishing',variable=publisher);publisher_box.pack(anchor='w',pady=3)
-    ttk.Label(choice_frame,text='Each selected application gets its own desktop and Start menu shortcut. Publishing credentials remain in Windows Credential Manager.',wraplength=640).pack(anchor='w',pady=(6,0))
-    controls=ttk.Frame(ui.options);controls.pack(fill='x');buttons={}
-    def selection():return {name:value.get() for name,value in choices.items()}
+    from .setup import install,prepare_working_directory,removal_instance,remove_installation,installed_version
+    from .updates import version
+    destination=local(known('data')/'Programs'/'DKJA'/'Label Suite')
+    prepare_working_directory(package,destination)
+    ui=ProgressWindow(compact=True)
+    ttk.Label(ui.header,text='Printer Kit and Publisher are included in Label Suite Settings.',
+              wraplength=380).grid(row=2,column=0,sticky='w',pady=(0,6))
+    ui.brand_photo=setup_logo(ui.header,package)
+    if ui.brand_photo is not None:
+        ttk.Label(ui.header,image=ui.brand_photo).grid(row=0,column=1,rowspan=3,sticky='s',padx=(14,0),pady=(0,5))
+    controls=ttk.Frame(ui.options);controls.pack(fill='x')
+    buttons={}
+
     def refresh_actions():
-        selected=selection();installed=installed_components(destination)
-        suite_box.configure(state='normal');publisher_box.configure(state='normal' if publisher_available(package) else 'disabled')
-        if not publisher_available(package):
-            if publisher.get():publisher.set(False)
-            selected['publisher']=False
-        buttons['run'].configure(state='normal' if not ui.busy and can_run_suite(destination) else 'disabled')
-        buttons['install'].configure(state='normal' if any(selected[n] and not installed[n] for n in selected) else 'disabled')
-        buttons['repair'].configure(state='normal' if destination.exists() and any(selected.values()) else 'disabled')
-        buttons['remove'].configure(state='normal' if (destination/'INSTALL-ID').is_file() and any(selected[n] and installed[n] for n in selected) else 'disabled')
-    def run(job,success):
-        ui.start(job,success)
-    def apply(mode):
-        selected=selection()
-        if not any(selected.values()):messagebox.showwarning('Applications','Select at least one application.',parent=ui.root);return
-        installed=installed_components(destination)
-        desired={n:selected[n] or installed[n] for n in selected}
-        names=', '.join(LABELS[n] for n in selected if selected[n])
-        if not messagebox.askyesno(mode,mode+': '+names+'? Open Label Suite applications will close. Already installed applications are retained; use Remove to uninstall a checked component. Saved settings, inventory and publishing credentials are retained.',parent=ui.root):return
-        run(lambda log,progress:install(package,log,progress,components=desired),mode+' completed. Separate application shortcuts are ready.')
-    buttons['install']=ttk.Button(controls,text='Install',command=lambda:apply('Install'));buttons['install'].pack(side='left',padx=(0,8))
-    buttons['repair']=ttk.Button(controls,text='Repair/Update',command=lambda:apply('Repair/Update'));buttons['repair'].pack(side='left',padx=(0,8))
+        registered=(destination/'INSTALL-ID').is_file()
+        label='Repair/Update' if registered else 'Repair installation' if destination.exists() else 'Install'
+        buttons['apply'].configure(text=label,state='normal')
+        buttons['remove'].configure(state='normal' if registered else 'disabled')
+        buttons['run'].configure(state='normal' if can_run_suite(destination) else 'disabled')
+
+    def apply():
+        if ui.busy:return
+        changing=destination.exists()
+        current=installed_version(destination)
+        downgrade=bool(current and version(current)>version(VERSION))
+        if changing:
+            title='Confirm downgrade' if downgrade else 'Repair/Update Label Suite'
+            target=f'Installed: {current or "not verified"}\nThis installer: {VERSION}\n\n'
+            body=('You are about to replace a newer version with an older one. Continue only if you intended to roll back. ' if downgrade else '')+(
+                'Label Suite windows will close. Unsaved label work will be lost. Choose No to return and save or export it. Saved settings, inventory and publishing credentials are retained.')
+            if not messagebox.askyesno(title,target+body,parent=ui.root):return
+        ui.start(lambda log,progress:install(package,log,progress,approved_downgrade=current if downgrade else None),
+                 'Label Suite is ready. Open Printer Kit or Publisher from Settings when you need them.')
+
     def remove():
-        selected=selection();installed=installed_components(destination);remaining=remaining_components(installed,selected)
-        if not messagebox.askyesno('Remove selected applications','Remove the checked installed applications? Unchecked installed applications, saved settings, inventory and credentials are retained.',parent=ui.root):return
-        if any(remaining.values()):
-            run(lambda log,progress:install(package,log,progress,components=remaining),'Selected application removed; the other application and its shortcut are retained.')
-        else:run(lambda log,progress:uninstall(destination,confirm=False,notify=log,progress=progress,source=package),'Removal helper started. Follow its progress window to completion.')
-    buttons['remove']=ttk.Button(controls,text='Remove',command=remove);buttons['remove'].pack(side='left')
+        if ui.busy:return
+        try:instance=removal_instance(destination)
+        except (OSError,ValueError):
+            messagebox.showerror('Remove Label Suite','The installation could not be verified. No files were removed.',parent=ui.root)
+            return
+        if not messagebox.askyesno('Remove Label Suite',
+                'Remove Label Suite and its built-in tools for this Windows account? Saved settings, inventory, Windows print queues and credentials will be kept.',parent=ui.root):return
+        ui.start(lambda log,progress:remove_installation(destination,instance,log,progress),
+                 'Label Suite was removed. Your saved data and Windows print queues were retained.')
+
     def launch_suite():
-        if ui.busy or not can_run_suite(destination):
-            refresh_actions();return
+        if ui.busy or not can_run_suite(destination):return
         try:
             from .silent_update import reopen
             reopen(destination)
         except (OSError,ValueError):
             messagebox.showerror('Run Label Suite','Label Suite could not start. Choose Repair/Update and try again.',parent=ui.root)
-    buttons['run']=ttk.Button(controls,text='Run Label Suite',command=launch_suite,state='disabled');buttons['run'].pack(side='right')
-    for value in choices.values():value.trace_add('write',lambda *args:None if ui.busy else refresh_actions())
-    ui.action_controls=[*buttons.values(),suite_box,publisher_box]
-    ui.finished=refresh_actions;refresh_actions();ui.status.set('Choose applications, then Install | Repair/Update | Remove. No administrator approval is requested.')
+
+    buttons['apply']=ttk.Button(controls,text='Install',command=apply)
+    buttons['apply'].pack(side='left',padx=(0,8))
+    buttons['remove']=ttk.Button(controls,text='Remove',command=remove)
+    buttons['remove'].pack(side='left')
+    buttons['run']=ttk.Button(ui.header,text='Run Label Suite',command=launch_suite)
+    buttons['run'].grid(row=3,column=1,sticky='ew',padx=(14,0))
+    ui.action_controls=list(buttons.values())
+    ui.finished=refresh_actions
+    refresh_actions()
+    ui.status.set('Setup works in this Windows account. No administrator approval or publishing is requested.')
+    ui.set_result('Choose Install or Repair/Update. The progress and result stay in this window.')
     ui.run()

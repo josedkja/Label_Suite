@@ -3,12 +3,28 @@ from pathlib import Path
 from datetime import datetime
 HERE=Path(__file__).resolve().parent
 sys.path.insert(0,str(HERE))
-for key,folder in [('TCL_LIBRARY','tcl9.0'),('TK_LIBRARY','tk9.0')]:
-    if (HERE/'Runtime/tcl'/folder).exists():os.environ[key]=str(HERE/'Runtime/tcl'/folder)
+helper_call=len(sys.argv)>1 and sys.argv[1]=='install'
+if helper_call and sys.platform=='win32':
+    # The launch path was verified before UAC. Use only the protected Tcl/Tk
+    # libraries, not locations inherited from the interactive account.
+    if not ctypes.WinDLL('kernel32',winmode=0x800).SetDefaultDllDirectories(0x1000):
+        raise SystemExit('Could not restrict the helper library search.')
+    os.environ.pop('TCLLIBPATH',None)
+    for key,folder in [('TCL_LIBRARY','tcl9.0'),('TK_LIBRARY','tk9.0')]:
+        os.environ[key]=str(HERE.parents[1]/'Runtime'/'tcl'/folder)
+else:
+    for key,folder in [('TCL_LIBRARY','tcl9.0'),('TK_LIBRARY','tk9.0')]:
+        if (HERE/'Runtime/tcl'/folder).exists():os.environ[key]=str(HERE/'Runtime/tcl'/folder)
+if helper_call:
+    import protected as _guard
+    _stage,_exe,_script=_guard.helper_paths()
+    if Path(sys.executable)!=_exe or HERE/'PrinterKit.py'!=_script or not sys.flags.isolated or not sys.flags.no_site:
+        raise SystemExit('Use the protected Printer Kit helper installed by IT.')
 import tkinter as tk
 from tkinter import ttk,filedialog as fd,messagebox as mb
 import archive as a
 import engine as e
+import protected as guard
 navy='#173d6f';paper='#f2f5f9';ink='#233247';line='#d7e0eb'
 def btn(parent,title,command,primary=False):
     return ttk.Button(parent,text=title,command=command,cursor='hand2',
@@ -47,7 +63,14 @@ def commit(root,target):
     finally:part.unlink(missing_ok=True)
 def load(path,root,expected=None):
     copy=root/'source.zip'
-    shutil.copyfile(path,copy)
+    if expected:
+        with guard.open_input(path) as source, copy.open('xb') as target:
+            total=0
+            while chunk:=source.read(1024*1024):
+                total+=len(chunk)
+                if total>guard.MAX_INPUT:raise ValueError('Printer export ZIP exceeds limits')
+                target.write(chunk)
+    else:shutil.copyfile(path,copy)
     sha=a.digest(copy)
     if expected and expected!=sha:raise ValueError('The ZIP changed. Please reopen it.')
     unpacked=root/'files';a.unpack(copy,unpacked)
@@ -57,7 +80,7 @@ def load(path,root,expected=None):
 class Window:
     def __init__(self,root):
         self.root=root;self.busy=False;self.events=queue.Queue();self.code=1
-        self.rows=[];self.checked=set();self.path=None;self.hash=None
+        self.rows=[];self.checked=set();self.path=None;self.hash=None;self.install_ready=False;self.install_note=None;self.install_button=None
         root.title('Label Suite   /   Printer Kit');root.configure(bg=paper)
         root.protocol('WM_DELETE_WINDOW',self.close)
         root.option_add('*Font','{Segoe UI} 10')
@@ -112,7 +135,7 @@ class Window:
             self.choices=tk.Frame(panel,bg=paper);self.choices.pack(fill='x')
             self.cards=[]
             for name,description,cmd in [
-                ('Install printers','Open a trusted ZIP and choose which printers to install on this PC.',self.openzip),
+                ('Install / restore printers','Open a trusted ZIP. Machine installs need the protected IT helper; your own preferences do not.',self.openzip),
                 ('Export printers','Save selected printers, label sizes and available drivers to a ZIP.',self.refresh)]:
                 card=tk.Frame(self.choices,bg='white',highlightbackground=line,highlightthickness=1)
                 tk.Frame(card,bg=navy,height=3).pack(fill='x')
@@ -126,7 +149,9 @@ class Window:
             self.note.pack(pady=14)
             btn(panel,'Close',self.close).pack()
             self.home()
-            if self.entry:root.after(160,self.openzip if self.entry=='--install' else self.refresh)
+            self.readiness_result=queue.Queue();self.readiness_pending=False
+            root.after(300,self.check_readiness)
+            if self.entry=='--export':root.after(160,self.refresh)
         self.pending=None
         for widget in (cv,page,self.body):
             widget.bind('<Configure>',self.schedule)
@@ -235,7 +260,22 @@ class Window:
             except Exception as exc:
                 self.events.put(('error',str(exc),None))
         threading.Thread(target=worker,daemon=True).start()
+    def check_readiness(self):
+        if self.readiness_pending:return
+        self.readiness_pending=True
+        def work():self.readiness_result.put(guard.readiness())
+        threading.Thread(target=work,daemon=True).start()
+
     def poll(self):
+        if not self.helper:
+            try:self.install_ready,self.install_note=self.readiness_result.get_nowait()
+            except queue.Empty:pass
+            else:
+                self.readiness_pending=False
+                self.note.configure(text=self.install_note)
+                if self.install_button is not None:
+                    self.install_button.configure(state='normal' if self.install_ready else 'disabled')
+                self.log(self.install_note)
         while not self.events.empty():
             kind,msg,n=self.events.get()
             if kind=='log':
@@ -274,8 +314,12 @@ class Window:
         self.source.configure(text=Path(path).name if path else 'Installed printers')
         self.search.set('');self.draw()
         for c in self.actions.winfo_children():c.destroy()
+        self.install_button=None
         if path:
-            btn(self.actions,'Install checked',lambda:self.perform('install'),True)
+            self.install_button=btn(self.actions,'Install checked',lambda:self.perform('install'),True)
+            self.install_button.configure(state='normal' if self.install_ready else 'disabled')
+            if not self.install_ready:self.log(self.install_note or 'Checking the IT helper. Your own saved preferences do not need it.')
+            btn(self.actions,'Check install readiness',self.check_readiness)
             btn(self.actions,'Apply my preferences',lambda:self.perform('personal'))
         else:
             btn(self.actions,'Export with drivers',lambda:self.perform('bundle'),True)
@@ -330,14 +374,12 @@ class Window:
         if bad:return mb.showwarning('Cannot apply selection','Uncheck these printers or resolve their status first. Installation requires TCP/IP and a matching driver. Personal preferences require a separate saved profile.\n\n'+'\n'.join(x['name'] for x in bad))
         dest=choose_save() if action in ('settings','bundle') else None
         if action in ('settings','bundle') and not dest:return
-        if self.path:
-            if action=='install':
-                title='Install selected printers'
-                message='Install these queues and restore their machine defaults? Windows will request administrator approval. Only continue with a trusted private ZIP.'
-            else:
-                title='Apply your printing preferences'
-                message='Replace your printing preferences for these queues? Only continue with a trusted private ZIP.'
-            if not mb.askyesno(title,message+'\n\n'+'\n'.join(r['name'] for r in rows)):return
+        if action=='install' and not self.install_ready:
+            mb.showinfo('Printer Kit',self.install_note or 'Check install readiness before requesting administrator approval.')
+            return
+        if self.path and action=='personal':
+            if not mb.askyesno('Apply your printing preferences',
+                    'Replace your printing preferences for these queues? Only continue with a trusted private ZIP.\n\n'+'\n'.join(r['name'] for r in rows)):return
         def task():
             with tempfile.TemporaryDirectory() as t:
                 tmp=Path(t)
@@ -355,23 +397,41 @@ class Window:
                     root=tmp/'prefs';a.unpack(path,root);base,items=a.read(root)
                     return self.apply_many(base,[r for r in items if r['id'] in ids],True)
                 if action!='install':raise ValueError('Unsupported printer action')
-                self.log('Approve Windows elevation to install the selected queues.')
+                e.grant_helper_read(path)
+                self.log('Approve Windows elevation, then review the selected queues in the protected helper.')
                 e.elevate(action,path,ids)
                 return 'Administrator window closed. Reopen the export to refresh installed driver status.'
         self.run(task,lambda msg:self.log(msg),len(rows))
     def apply_many(self,base,rows,personal):
-        failed=0
+        completed=[];failures=[]
+        if not personal:e.preflight_install(base,rows)
         for i,r in enumerate(rows,1):
             self.log(r['name'],i-1)
             try:e.apply(base,r,personal,self.log)
-            except Exception as exc:failed+=1;self.log('ERROR — '+str(exc))
+            except Exception as exc:
+                failures.append(r['name']);self.log('ERROR — '+str(exc))
+                if not personal:break
+            else:completed.append(r['name'])
             self.log(f'{i} of {len(rows)} processed',i)
-        if failed:raise RuntimeError(f'{failed} of {len(rows)} failed. Review the activity window before retrying.')
+        if failures:
+            pending=[r['name'] for r in rows if r['name'] not in completed+failures]
+            display=lambda names:', '.join(names[:8])+(' …' if len(names)>8 else '') if names else 'none'
+            raise RuntimeError('Succeeded: '+display(completed)+'\nNeeds review: '+display(failures)
+                               +'\nNot attempted: '+display(pending)+'\nSee the activity window before retrying.')
         return 'Finished. Check warnings and print a test label on each printer.'
     def admin(self):
         action,path,sha,ids=sys.argv[1:]
         if action!='install' or not ctypes.windll.shell32.IsUserAnAdmin():return self.close()
-        self.temp=tempfile.TemporaryDirectory()
+        try:
+            stage,exe,script=guard.verified_helper()
+            if Path(sys.executable)!=exe or HERE/'PrinterKit.py'!=script:
+                raise ValueError('The per-user copy cannot install printers with administrator permissions.')
+            jobs=guard.private_jobs(stage)
+            self.temp=tempfile.TemporaryDirectory(dir=jobs)
+            tempfile.tempdir=self.temp.name
+        except (OSError,ValueError) as exc:
+            mb.showerror('Printer Kit',str(exc),parent=self.root)
+            return self.close()
         def prepare():
             base,rows,_=load(path,Path(self.temp.name),sha)
             selected=[r for r in rows if r['id'] in ids.split(',')]
@@ -381,6 +441,8 @@ class Window:
             base,rows=data
             summary='\n'.join(r['name']+'   '+r['port']['HostAddress'] for r in rows)
             self.log(summary)
+            if not mb.askyesno('Administrator confirmation','Install the following printer queues from this trusted export?\n\n'+summary,parent=self.root):
+                return self.close()
             def task():return self.apply_many(base,rows,False)
             def complete(text):
                 self.code=0;mb.showinfo('Printer Kit',text);self.root.after(100,self.close)

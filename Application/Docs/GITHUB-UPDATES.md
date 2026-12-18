@@ -4,7 +4,7 @@ Open Settings → Updates to check the configured public repository josedkja/Lab
 
 Only newer published stable releases with the full Windows ZIP, expected asset URL, valid size and GitHub SHA-256 digest are accepted. TLS/redirect hosts, archive paths/types/limits and all manifest file hashes are checked. Re-verification occurs before process launch. Source-only archives cannot update the installed app. No client GitHub credential is needed.
 
-Update and restart downloads/verifies, closes the installed suite, applies per-user transactional setup with visible progress, and reopens it. Saved settings/inventory remain; unsaved label fields do not. Restart failures remain visible. Close older installer/update windows if setup reports lock contention. No elevation is requested.
+Update and restart downloads/verifies, closes the installed suite, applies per-user transactional setup with visible progress, and reopens it. Setup waits for the verified new instance before reporting success. Saved settings and inventory remain; if setup detects a draft it asks before discarding any unsaved label work. Restart failures remain visible. Close older installer/update windows if setup reports lock contention. No elevation is requested.
 
 ## Temporary recovery and success cleanup
 

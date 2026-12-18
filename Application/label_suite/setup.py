@@ -16,7 +16,7 @@ from .security import local, tree, known, data_path, atomic_bytes, event
 from .windows import API, Mutex
 from .deployment import deploy
 from .app_shutdown import ClosingWindows, ShutdownBlocked
-from .components import installed_components,checked_selection,stage_components,shortcut_entries
+from .components import installed_components,integrated_selection,checked_selection,stage_components,shortcut_entries
 
 KEY=r'Software\Microsoft\Windows\CurrentVersion\Uninstall\DKJALabelSuite'
 SETUP_LOCK=r'Local\DKJALabelSuite.Setup'
@@ -151,12 +151,21 @@ def registry_restore(snapshot):
             for name,value,kind in snapshot:winreg.SetValueEx(key,name,0,kind,value)
 
 
-def install(root, notify=lambda text:None, progress=lambda value:None, components=None):
+def installed_version(destination):
+    from .updates import version
+    try:
+        manifest=local(destination/'MANIFEST.json')
+        with manifest.open('rb') as stream:raw=stream.read(4*1024*1024+1)
+        if len(raw)>4*1024*1024:return None
+        number=json.loads(raw)['version'];version(number)
+        return number
+    except (OSError,ValueError,KeyError,TypeError):return None
+
+
+def install(root, notify=lambda text:None, progress=lambda value:None, components=None, approved_downgrade=None):
     root=local(root);destination=local(known('data')/'Programs'/'DKJA'/'Label Suite')
     prepare_working_directory(root,destination)
-    if components is None:
-        components=installed_components(destination)
-        if not any(components.values()):components={'suite':True,'publisher':False}
+    if components is None:components=integrated_selection()
     components=checked_selection(components)
     api=API()
     log=data_path('Diagnostics');stage=local(str(destination)+'.build-'+uuid.uuid4().hex)
@@ -175,6 +184,10 @@ def install(root, notify=lambda text:None, progress=lambda value:None, component
         if failures:raise OSError('Some metadata could not be restored. Program folder rollback still runs.')
     try:
         with setup_lock(api,notify), ExitStack() as shutdown:
+            from .updates import version
+            current=installed_version(destination)
+            if current and version(current)>version(VERSION) and approved_downgrade!=current:
+                raise SetupNeedsAttention('A newer Label Suite version is installed. Use the matching installer, or deliberately confirm a downgrade in offline setup. Nothing was changed.')
             event(log,'install_begin');notify('Verifying local files and runtime…')
             phase=1;event(log,'install_phase',phase=phase);verify_package(root,lambda v:progress(v*20))
             phase=2;event(log,'install_phase',phase=phase);notify('Checking bundled Python and Tk runtime…');progress(22)
@@ -221,7 +234,7 @@ def install(root, notify=lambda text:None, progress=lambda value:None, component
                 progress(25+35*copied/max(total,1));return result
             notify('Copying application and private runtime…');shutil.copytree(root,stage,copy_function=copy_file)
             phase=5;event(log,'install_phase',phase=phase);notify('Verifying copied file checksums…');verify_package(stage,lambda v:progress(60+v*20))
-            notify('Applying the selected application components…');stage_components(stage,components);verify_package(stage)
+            notify('Setting up integrated Printer Kit and Publisher…');stage_components(stage,components);verify_package(stage)
             from .saved_layouts import preserve
             notify('Preserving saved layouts…')
             # Migrate once, retaining any newer user-edited copy.
@@ -305,44 +318,57 @@ def removal_command(cmd):
     return subprocess.list2cmdline([str(local(cmd))])+' /d /s /v:off /q /c '+chr(34)*2+'%LS_HELPER_SCRIPT%'+chr(34)*2
 
 
+def removal_instance(root):
+    value=local(local(root)/'INSTALL-ID').read_text(encoding='ascii').strip()
+    if len(value)!=32:raise ValueError('Installation marker is not valid.')
+    uuid.UUID(value)
+    return value
+
+
+def remove_installation(root,instance,notify=lambda text:None,progress=lambda value:None):
+    """Remove only the confirmed per-user instance; leave the shared helper untouched."""
+    root=local(root);api=API();log=data_path('Diagnostics')
+    try:
+        if root!=local(known('data')/'Programs'/'DKJA'/'Label Suite'):raise ValueError('Unexpected cleanup target.')
+        with setup_lock(api,notify):
+            if not root.exists() or local(root/'INSTALL-ID').read_text(encoding='ascii').strip()!=instance:
+                raise ValueError('Installation changed during removal handoff; no files removed.')
+            event(log,'uninstall_begin');progress(15)
+            with closed_application(api,root,notify):
+                from .saved_layouts import preserve
+                notify('Retaining saved layouts with user data…');preserve(root,data_path('RetainedLayouts'))
+                notify('Removing application and private runtime…');progress(35)
+                # Parent uninstaller can retain a DLL briefly. Retry while keeping both locks.
+                import time
+                for attempt in range(30):
+                    try:tree(root);shutil.rmtree(root);break
+                    except OSError:
+                        if attempt==29:raise
+                        time.sleep(0.25)
+                notify('Removing shortcuts and Installed Apps registration…');progress(80)
+                for kind in ('desktop','programs'):
+                    try:
+                        folder=known(kind)
+                        if kind=='programs':folder=local(folder/'DKJA')
+                        for name in ('Label Suite.lnk','Label Suite Publisher.lnk','DKJA Label Suite.lnk','Uninstall Label Suite.lnk'):
+                            path=local(folder/name)
+                            if path.exists():path.unlink()
+                    except (OSError,ValueError):event(log,'install_phase',phase=30)
+                registry_restore(None);event(log,'uninstall_done')
+        notify('Settings and print inventory retained.');progress(100)
+    except (OSError,ValueError) as exc:
+        event(log,'install_failed',error=exc)
+        raise
+    finally:
+        api.shutdown()
+
+
 def cleanup(root,instance,helper):
-    import tkinter as tk
-    from tkinter import messagebox
-    helper=tree(helper);root=local(root);os.chdir(helper);api=API();log=data_path('Diagnostics')
+    helper=tree(helper);root=local(root);os.chdir(helper);api=API()
     from .installer_ui import ProgressWindow
     ui=ProgressWindow('Remove Label Suite')
     def operation(notify,progress):
-        try:
-            if root!=local(known('data')/'Programs'/'DKJA'/'Label Suite'):raise ValueError('Unexpected cleanup target.')
-            with setup_lock(api,notify):
-                if not root.exists() or local(root/'INSTALL-ID').read_text(encoding='ascii').strip()!=instance:
-                    raise ValueError('Installation changed during removal handoff; no files removed.')
-                event(log,'uninstall_begin');progress(15)
-                with closed_application(api,root,notify):
-                    from .saved_layouts import preserve
-                    notify('Retaining saved layouts with user data…');preserve(root,data_path('RetainedLayouts'))
-                    notify('Removing application and private runtime…');progress(35)
-                    # Parent uninstaller can retain a DLL briefly. Retry while keeping both locks.
-                    import time
-                    for attempt in range(30):
-                        try:tree(root);shutil.rmtree(root);break
-                        except OSError:
-                            if attempt==29:raise
-                            time.sleep(0.25)
-                    notify('Removing shortcuts and Installed Apps registration…');progress(80)
-                    for kind in ('desktop','programs'):
-                        try:
-                            folder=known(kind)
-                            if kind=='programs':folder=local(folder/'DKJA')
-                            for name in ('Label Suite.lnk','Label Suite Publisher.lnk','DKJA Label Suite.lnk','Uninstall Label Suite.lnk'):
-                                path=local(folder/name)
-                                if path.exists():path.unlink()
-                        except (OSError,ValueError):event(log,'install_phase',phase=30)
-                    registry_restore(None);event(log,'uninstall_done')
-            notify('Settings and print inventory retained.');progress(100)
-        except (OSError,ValueError) as exc:
-            event(log,'install_failed',error=exc)
-            raise
+        remove_installation(root,instance,notify,progress)
     try:
         ui.start(operation,'Label Suite has been removed. Saved user data was retained.');ui.run()
     finally:

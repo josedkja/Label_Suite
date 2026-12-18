@@ -381,7 +381,7 @@ class LabelDesigner:
         try:
             path=local(self.suite.layout_root/designer_files.RELATIVE/designer_files.filename(name))
             if path.exists() and not messagebox.askyesno('Replace layout','Replace the saved design with this name?',parent=self.suite.root):return
-            path=designer_files.save(self.suite.layout_root,name,self.doc.stock,self.doc.items);self.template_name=path.stem;self.suite.status.configure(text='Design saved.')
+            path=designer_files.save(self.suite.layout_root,name,self.doc.stock,self.doc.items);self.template_name=path.stem;self.saved_design=(self.doc.stock,tuple(self.doc.items));self.suite.status.configure(text='Design saved.')
         except (OSError,ValueError) as exc:self.warn('Save design',exc)
     def load(self):
         if not self.suite.busy and not self.commit_editor():return
@@ -393,7 +393,7 @@ class LabelDesigner:
         if self.suite.busy:return
         try:items=[self.fit_item(item,stock) for item in items]
         except ValueError as exc:self.warn('Load design',exc);return
-        old_stock=self.doc.stock;self.doc.restore(stock,items);self.template_name=path.stem;self.sync=True
+        old_stock=self.doc.stock;self.doc.restore(stock,items);self.template_name=path.stem;self.saved_design=(stock,tuple(self.doc.items));self.sync=True
         try:self.stock.set(stock)
         finally:self.sync=False
         self.suite.remember_stock(design.CATEGORY,stock)

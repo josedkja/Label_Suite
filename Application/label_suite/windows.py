@@ -108,8 +108,10 @@ class API:
 
     def printers(self):
         needed=W.DWORD();count=W.DWORD()
-        self.EnumPrintersW(6,None,4,None,0,C.byref(needed),C.byref(count))
-        if not needed.value:return []
+        ok=self.EnumPrintersW(6,None,4,None,0,C.byref(needed),C.byref(count))
+        if not needed.value:
+            self.check(ok)
+            return []
         if needed.value>16*1024*1024:raise WindowsError('Printer enumeration is too large.')
         buf=C.create_string_buffer(needed.value)
         self.check(self.EnumPrintersW(6,None,4,buf,len(buf),C.byref(needed),C.byref(count)))

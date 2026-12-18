@@ -1,4 +1,4 @@
-"""Optional application components, using one private runtime and no secret files."""
+"""Integrated tools and compatibility with earlier installed component markers."""
 import json
 from pathlib import Path
 import shutil
@@ -6,6 +6,10 @@ from .security import local,tree,atomic_bytes
 
 NAMES=('suite','publisher')
 LABELS={'suite':'Label Suite','publisher':'Maintainer Publisher'}
+
+def integrated_selection():
+    return {'suite':True,'publisher':True}
+
 
 def checked_selection(value):
     if not isinstance(value,dict) or set(value)!=set(NAMES) or any(type(value[n]) is not bool for n in NAMES) or not any(value.values()):raise ValueError('Select at least one application.')
@@ -47,7 +51,7 @@ def stage_components(root,selection):
 def shortcut_entries(selection):
     checked_selection(selection);result=[]
     if selection['suite']:result.append(('Label Suite.lnk','app.pyw'))
-    if selection['publisher']:result.append(('Label Suite Publisher.lnk','publisher.pyw'))
+    elif selection['publisher']:result.append(('Label Suite Publisher.lnk','publisher.pyw'))
     return result
 
 def remaining_components(installed,selected):return {n:bool(installed.get(n)) and not bool(selected.get(n)) for n in NAMES}

@@ -122,7 +122,7 @@ class Window:
                 label.pack(fill='both',expand=True,padx=18,pady=(16,8))
                 self.cards.append((card,label))
                 if len(self.cards)==1:self.first=action
-            self.note=tk.Label(panel,text='Windows asks for administrator permission when installing printers or exporting drivers.',bg=paper,fg='#475569')
+            self.note=tk.Label(panel,text='Only installing selected printers requests administrator permission. Exports are saved in your own session.',bg=paper,fg='#475569')
             self.note.pack(pady=14)
             btn(panel,'Close',self.close).pack()
             self.home()
@@ -279,7 +279,6 @@ class Window:
             btn(self.actions,'Apply my preferences',lambda:self.perform('personal'))
         else:
             btn(self.actions,'Export with drivers',lambda:self.perform('bundle'),True)
-            btn(self.actions,'Force driver extraction',lambda:self.perform('force'))
             btn(self.actions,'Settings only',lambda:self.perform('settings'))
         self.schedule()
         self.log(f'{len(rows)} printers found. Click a row to check it and preview its settings.')
@@ -326,20 +325,28 @@ class Window:
         if not rows:return mb.showinfo('Printer Kit','Check at least one printer.')
         if action=='personal':bad=[r for r in rows if not r.get('personal')]
         elif action=='install':bad=[r for r in rows if r['state'] not in ('Driver bundled','Ready')]
-        elif action in ('bundle','force'):bad=[r for r in rows if not r.get('port') or not r.get('version')]
+        elif action=='bundle':bad=[r for r in rows if not r.get('version')]
         else:bad=[]
         if bad:return mb.showwarning('Cannot apply selection','Uncheck these printers or resolve their status first. Installation requires TCP/IP and a matching driver. Personal preferences require a separate saved profile.\n\n'+'\n'.join(x['name'] for x in bad))
-        dest=choose_save() if action=='settings' else None
-        if action=='settings' and not dest:return
-        if self.path and not mb.askyesno('Confirm trusted export','Selected settings may overwrite existing defaults. Only continue with a trusted ZIP.\n\n'+'\n'.join(r['name'] for r in rows)):return
+        dest=choose_save() if action in ('settings','bundle') else None
+        if action in ('settings','bundle') and not dest:return
+        if self.path:
+            if action=='install':
+                title='Install selected printers'
+                message='Install these queues and restore their machine defaults? Windows will request administrator approval. Only continue with a trusted private ZIP.'
+            else:
+                title='Apply your printing preferences'
+                message='Replace your printing preferences for these queues? Only continue with a trusted private ZIP.'
+            if not mb.askyesno(title,message+'\n\n'+'\n'.join(r['name'] for r in rows)):return
         def task():
             with tempfile.TemporaryDirectory() as t:
                 tmp=Path(t)
                 if not self.path:
                     base=tmp/'files';base.mkdir()
                     e.capture(rows,base,self.log)
-                    if dest:commit(base,dest);return 'Saved '+dest
-                    path=tmp/'settings.zip';a.pack(base,path)
+                    if action=='bundle':e.bundle(base,rows,self.log)
+                    commit(base,dest)
+                    return 'Saved '+dest
                 else:
                     path=tmp/'selected.zip';shutil.copyfile(self.path,path)
                     if a.digest(path)!=self.hash:raise ValueError('ZIP changed. Reopen it.')
@@ -347,7 +354,8 @@ class Window:
                 if action=='personal':
                     root=tmp/'prefs';a.unpack(path,root);base,items=a.read(root)
                     return self.apply_many(base,[r for r in items if r['id'] in ids],True)
-                self.log('Approve Windows elevation, then finish in the administrator window.')
+                if action!='install':raise ValueError('Unsupported printer action')
+                self.log('Approve Windows elevation to install the selected queues.')
                 e.elevate(action,path,ids)
                 return 'Administrator window closed. Reopen the export to refresh installed driver status.'
         self.run(task,lambda msg:self.log(msg),len(rows))
@@ -362,7 +370,7 @@ class Window:
         return 'Finished. Check warnings and print a test label on each printer.'
     def admin(self):
         action,path,sha,ids=sys.argv[1:]
-        if action not in ('install','bundle','force') or not ctypes.windll.shell32.IsUserAnAdmin():return self.close()
+        if action!='install' or not ctypes.windll.shell32.IsUserAnAdmin():return self.close()
         self.temp=tempfile.TemporaryDirectory()
         def prepare():
             base,rows,_=load(path,Path(self.temp.name),sha)
@@ -373,17 +381,7 @@ class Window:
             base,rows=data
             summary='\n'.join(r['name']+'   '+r['port']['HostAddress'] for r in rows)
             self.log(summary)
-            if action in ('bundle','force'):
-                dest=choose_save()
-                if not dest:return self.close()
-                def task():
-                    e.bundle(base,rows,self.log,force=action=='force')
-                    report='\n'.join(f"{r['name']}: {r['extraction']} / {len(r['driver_files'])} files" for r in rows)
-                    commit(base,dest)
-                    return f'Verified driver files for all {len(rows)} printers.\n{report}\n\nSaved {dest}'
-            else:
-                if not mb.askyesno('Install printers','Install only these queues and restore machine defaults?\n\n'+summary):return self.close()
-                def task():return self.apply_many(base,rows,False)
+            def task():return self.apply_many(base,rows,False)
             def complete(text):
                 self.code=0;mb.showinfo('Printer Kit',text);self.root.after(100,self.close)
             self.run(task,complete,len(rows))

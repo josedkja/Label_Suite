@@ -16,16 +16,6 @@ def windows(action,data=None,base=None):
     if action=='details':return native.details(data['name'],base)
     if action=='install':return [native.install(data,run)]
     if action=='lookup':return [str(native.inf_path(SYS.parent/'INF'/data['oem'],False))]
-    if action=='package':
-        src=store_inf(data)
-        published=native.inf_path(src,True).name
-        import re
-        if not re.fullmatch(r'oem[0-9]+[.]inf',published,re.I):
-            raise ValueError('No published OEM INF for '+src.name)
-        target=base/'driver'
-        target.mkdir()
-        run([SYS/'pnputil.exe','/export-driver',published,target])
-        return [src.name]
     if action=='verify':
         name=data['name']
         with native.opened(name) as handle:
@@ -108,38 +98,28 @@ def validate_driver(folder,leaf):
         raise ValueError('Missing driver catalog (.cat)')
     return inf[0],files
 
-def bundle(root,rows,log,force=False):
+def bundle(root,rows,log):
+    # Copy from the OS-owned Driver Store as the caller. Do not relaunch the app
+    # or open a dialog under the credentials used for printer installation.
     failures=[]
     for i,r in enumerate(rows,1):
-        sub=root/r['id'];folder=sub/'driver'
+        folder=root/r['id']/'driver'
         log('Collecting '+r['driver'],i-1)
         if r.get('inf') or folder.exists():raise ValueError('Unexpected existing driver folder')
-        request=dict(driver=r['driver'],version=r['version'])
-        errors=[]
-        for method in (['PnPUtil','Driver Store'] if force else ['PnPUtil']):
-            try:
-                if method=='PnPUtil':
-                    leaf=windows('package',request,sub)[0]
-                    rel,files=validate_driver(folder,leaf)
-                else:
-                    src=store_inf(r)
-                    log('Reading installed package '+src.parent.name)
-                    expected=package_files(src.parent)
-                    shutil.copytree(src.parent,folder)
-                    rel,files=validate_driver(folder,src.name)
-                    if files!=expected:raise ValueError('Driver Store copy failed hash verification')
-                r.update(inf='driver/'+rel,driver_files=files,extraction=method)
-                log(f"{method}: {rel} and catalog found, {len(files)} files",i)
-                break
-            except Exception as exc:
-                if folder.exists():shutil.rmtree(folder)
-                errors.append(method+': '+str(exc))
-                log(errors[-1])
-        if not r.get('inf'):
-            failures.append(r['name']+' — '+' / '.join(errors))
-            log('Driver missing for '+r['name'],i)
+        try:
+            src=store_inf(r)
+            expected=package_files(src.parent)
+            shutil.copytree(src.parent,folder)
+            rel,files=validate_driver(folder,src.name)
+            if files!=expected:raise ValueError('Driver Store copy failed hash verification')
+            r.update(inf='driver/'+rel,driver_files=files,extraction='Driver Store')
+            log(f'Driver Store: {rel} and catalog found, {len(files)} files',i)
+        except (OSError,ValueError,RuntimeError) as exc:
+            if folder.exists():shutil.rmtree(folder)
+            failures.append(r['name']+' — '+str(exc))
     if failures:
-        raise RuntimeError('No ZIP was saved. Driver extraction failed. '+('Review the administrator window.' if force else 'Try Force driver extraction.')+'\n\n'+'\n'.join(failures))
+        raise RuntimeError('No ZIP was saved. The driver could not be copied in your Windows session. '
+                           'Use Settings only or ask IT for the official driver package.\n\n'+'\n'.join(failures))
     save(root,rows)
 
 def apply(root,r,personal,log):
@@ -158,8 +138,29 @@ def apply(root,r,personal,log):
         for n,_ in parts:
             if not (sub/n).stat().st_size:raise ValueError('Empty '+n)
         inf=str((sub/r['inf']).resolve()) if r.get('inf') else None
-        log(windows('install',dict(name=r['name'],driver=r['driver'],port=p,version=r['version'],inf=inf))[0])
-        for n,flag in parts:ui(r,sub/n,flag,True)
+        existing=next((q for q in windows('list') if q['name'].casefold()==r['name'].casefold()),None)
+        with tempfile.TemporaryDirectory() as backup:
+            flags=('d','g')
+            backups=[(Path(backup)/('previous-'+flag+'.dat'),flag) for flag in flags]
+            if existing:
+                if existing['driver']!=r['driver'] or existing['version']!=r['version'] or existing['portname']!=p['Name']:
+                    raise ValueError('Existing queue, driver version or port conflicts; nothing changed')
+                for file,flag in backups:ui(r,file,flag)
+            try:
+                log(windows('install',dict(name=r['name'],driver=r['driver'],port=p,version=r['version'],inf=inf))[0])
+            except (OSError,RuntimeError,ValueError) as error:
+                raise RuntimeError(f'Installation did not finish: {error}. Verify the driver, port and queue before retrying.') from error
+            try:
+                for n,flag in parts:ui(r,sub/n,flag,True)
+            except (OSError,RuntimeError,ValueError) as error:
+                if not existing:
+                    raise RuntimeError(f'The new queue was created, but defaults were not fully restored: {error}. Review the queue in Windows before retrying.') from error
+                restored=True
+                for file,flag in backups:
+                    try:ui(r,file,flag,True)
+                    except (OSError,RuntimeError,ValueError):restored=False
+                state='Windows accepted the previous defaults; verify the queue.' if restored else 'Previous defaults could not be fully restored; verify the queue before use.'
+                raise RuntimeError(f'Defaults failed: {error}. {state}') from error
     with tempfile.TemporaryDirectory() as t:
         actual=windows('verify',dict(name=r['name']),t)[0]
         log('Current account: '+a.describe(actual))
@@ -171,6 +172,7 @@ def apply(root,r,personal,log):
         else:log('Check media manually. This export has no size reference.')
 
 def elevate(action,path,ids):
+    if action!='install':raise ValueError('Only printer installation can request elevation')
     from ctypes import wintypes as w
     class Info(C.Structure):
         _fields_=[('size',w.DWORD),('mask',w.ULONG),('hwnd',w.HWND),('verb',w.LPCWSTR),('file',w.LPCWSTR),

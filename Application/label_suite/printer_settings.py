@@ -42,7 +42,7 @@ def printer_panel(page,owner,package,refresh,suite=None):
         owner.after(600,wait,proc)
     for i,(mode,label,detail) in enumerate([
         ('install','Install printers','Open a trusted ZIP and select printers to install or restore.'),
-        ('export','Export printers','Select printers on this PC. Save settings alone or include drivers. Force driver extraction is available.')]):
+        ('export','Export printers','Select printers on this PC. Save settings alone or include readable driver packages.')]):
         b=ttk.Button(box,text=label,style='Primary.TButton',command=lambda action=mode:start(action))
         b.grid(row=i,column=0,sticky='ew',padx=(0,16),pady=10)
         controls.append(b)
@@ -50,7 +50,7 @@ def printer_panel(page,owner,package,refresh,suite=None):
     box.columnconfigure(1,weight=1)
     ttk.Separator(box).grid(row=2,column=0,columnspan=2,sticky='ew',pady=12)
     ttk.Label(box,textvariable=note,wraplength=490).grid(row=3,column=0,columnspan=2,sticky='w')
-    ttk.Label(page,text='Windows asks for administrator permission when installing printers or collecting drivers. Printer changes take effect immediately, even if you cancel Settings.',wraplength=510,justify='left').pack(anchor='w',pady=14)
+    ttk.Label(page,text='Windows asks for administrator permission only when you install checked printers. Printer changes take effect immediately, even if you cancel Settings.',wraplength=510,justify='left').pack(anchor='w',pady=14)
 
 def kit_running(suite):
     process=getattr(suite,'printer_kit_process',None)

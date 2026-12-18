@@ -73,6 +73,10 @@ Repository version **{number}** · [Published installers and release notes](http
 
 These highlights describe selected changes. A source commit can precede publication of its installer.
 
+## 3.0.51
+
+- Printer Kit saves exports in the operator session and requests administrator approval only for installation. New driver bundles require verifiable file hashes. Publisher checks that new releases advance the stable version.
+
 ## 3.0.50
 
 - Printer Kit now uses the Label Suite theme. The start screen adapts to narrow windows, and the printer list, details and actions adapt as you resize.
@@ -113,7 +117,7 @@ Contact the repository owner privately. Include the suite version, the action th
 | Docu Cam | Serial numbers, timestamps and copy counts are stored locally. |
 | Printer Kit | Explicit exports can contain IP addresses, driver settings and driver files. Transfer privately and install only trusted exports. |
 
-Windows and printer drivers can retain spool jobs independently. Review diagnostic exports before sharing them. Per-user setup does not request elevation. Driver export and printer installation can prompt for administrator approval.
+Windows and printer drivers can retain spool jobs independently. Review diagnostic exports before sharing them. Per-user setup does not request elevation. Only selected printer installation prompts for administrator approval; exports and personal preferences use the signed-in operator.
 
 ## Release controls
 

@@ -1,9 +1,23 @@
-# Security
+# Privacy and security
 
-Do not post tokens, passwords, student names, addresses or screenshots containing private data in public issues. Report security findings privately to the repository owner. No dedicated external security contact is configured by this package.
+## Report a concern
 
-Per-user setup does not request elevation. File operations reject network/linked paths; installed network printers are allowed. GitHub access is limited to explicit updater/Publisher actions. QR contents are not fetched. Docu Cam serials, copy counts and timestamps remain local. Printer Kit activity is not logged to disk. Printer exports contain private configuration and must stay outside source and releases.
+Contact the repository owner privately. Include the suite version, the action that failed and steps using fictional data. Leave credentials, student records, computer names, network addresses, printer exports and unredacted screenshots out of issues and attachments.
 
-Use expiring fine-grained tokens limited to this repository with Contents read/write. Protect the maintainer account with MFA and follow repository branch protections. The Publisher does not change GitHub Actions workflows or bypass protection. Checksums provide integrity, not independent publisher signing. Complete Windows validation and dependency/security review before deployment.
+## What stays on the PC
 
-See [audit remediation](Application/Docs/AUDIT-FIXES-3.0.27.md).
+| Feature | Handling |
+| --- | --- |
+| Mailing import | Records and edits stay in memory. Clear the batch when finished. Original files remain on disk. |
+| QR Generator | Templates retain layout settings. Anyone with the printed or exported code can read the encoded content, including Wi-Fi credentials. |
+| Label Designer | Saved designs contain text and embedded images. Use generic templates and keep private designs out of releases. |
+| Docu Cam | Serial numbers, timestamps and copy counts are stored locally. |
+| Printer Kit | Explicit exports can contain IP addresses, driver settings and driver files. Transfer privately and install only trusted exports. |
+
+Windows and printer drivers can retain spool jobs independently. Review diagnostic exports before sharing them. Per-user setup does not request elevation. Driver export and printer installation can prompt for administrator approval.
+
+## Release controls
+
+Use an expiring token scoped to this repository with Contents read/write. Protect the maintainer account with MFA. [Publisher](Application/Maintainer/Docs/README.md) respects branch protection and leaves workflows alone. Review the source inventory before confirming. Checksums verify integrity but cannot independently establish who published a release.
+
+[Windows acceptance](Application/Docs/WINDOWS-ACCEPTANCE.md) · [Audit record for 3.0.41](Application/Docs/AUDIT-FIXES-3.0.41.md) · [Audit record for 3.0.27](Application/Docs/AUDIT-FIXES-3.0.27.md)

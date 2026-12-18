@@ -1,27 +1,32 @@
-# Label Suite 3.0.50
+# Label Suite 3.0.51
 
-Windows label printing and offline Website/Wi-Fi/Text QR generation. Includes Student Device, Docu Cam, Visitor, Mailing Address, Shipping Label, QR Generator and a slide-style Label Designer with text/image objects and saved layouts.
+Print labels and create QR codes on Windows x64. Label Suite includes Printer Kit and an optional Publisher for maintainers.
 
-## Install
+**[Download the latest Windows release](https://github.com/josedkja/Label_Suite/releases/latest)** · [Application guide](Application/README.md) · [Release history](CHANGELOG.md) · [Privacy and security](SECURITY.md)
 
-Download **Label-Suite-3.0.50-Full-Windows-x64.zip** from [Releases](https://github.com/josedkja/Label_Suite/releases/latest), extract the entire ZIP and run Label_Suite_Installer.cmd. Use Install or Repair/Update. The full ZIP includes Python 3.14.11 x64, icons and source; no separate Python installation or administrator elevation is requested. Settings > Printer Kit manages printer exports and installs with elevation when needed. Settings > Updates updates both tools in one release.
+## Install or update
 
-GitHub's Source code ZIP is the source repository, not a complete installer. Runtime files are excluded from repository commits.
+1. Under **Assets**, download the file ending in `-Full-Windows-x64.zip`. GitHub’s **Source code** archives omit the Windows runtime.
+2. Extract the entire ZIP to a local folder. Run `Label_Suite_Installer.cmd` and choose **Install** or **Repair/Update**. Python and Tk are included.
+3. Open **Settings → Categories & printers**, choose the installed printer for each label size and print one sample with fictional data.
 
-## Updates and Publisher
+Already installed? Save your work, close Printer Kit and open **Settings → Updates**. One update covers both tools. It leaves Windows printer queues unchanged.
 
-Opening Settings → Updates checks for the latest stable release. The single Update button downloads/verifies it, restarts the suite and shows installation progress. Managed old versions are removed after the installed app starts and verifies successfully; failed or unfinished updates retain recovery.
+## Find a task
 
-The optional Label Suite Publisher is available from Settings > Publisher on maintainer installations. It updates this repository's project source and documentation through a normal commit on its default branch, then publishes a matching stable installer release. Branch protections are respected. Source and release publication are separate remote transactions: if a later upload fails, the source commit may remain and the release may remain a draft. Review the Publisher activity log before retrying.
+| I want to… | Guide |
+| --- | --- |
+| Print student, visitor, equipment or shipping labels | [Choose a category](Application/README.md#features-implemented) |
+| Create a QR code or save a reusable design | [QR and saved content](Application/README.md#saved-content) · [Label Designer](Application/Docs/LABEL-DESIGNER.md) |
+| Print a mailing list | [CSV and Excel import](Application/Docs/MAILING-IMPORT.md) |
+| Move printers, drivers and label settings to another PC | [Printer Kit](Application/label_suite/printer_kit/Guide.txt) |
+| Fix print size or a missing printer | [Troubleshooting](Application/README.md#troubleshooting) |
+| Recover from an interrupted update | [Updates and recovery](Application/Docs/GITHUB-UPDATES.md) |
 
-## Source and documentation
+## Maintain a release
 
-- [Application guide](Application/README.md)
-- [Security policy](SECURITY.md)
-- [Windows acceptance](Application/Docs/WINDOWS-ACCEPTANCE.md)
-- [Audit fixes](Application/Docs/AUDIT-FIXES-3.0.27.md)
-- [Build instructions](Application/Docs/BUILD-WINDOWS.md)
+1. [Build the Windows ZIP](Application/Docs/BUILD-WINDOWS.md) and review [automated coverage](Application/Docs/VALIDATION.md).
+2. [Test on Windows](Application/Docs/WINDOWS-ACCEPTANCE.md) with the intended printers.
+3. [Set up Publisher](Application/Maintainer/Docs/README.md) and [publish source and release](Application/Docs/PUBLISHER-SOURCE-UPDATES.md).
 
-GitHub workflow files and unrelated repository files are preserved. Previously Publisher-managed source files that no longer ship are removed; unknown older files are retained. Version and managed source hashes are recorded in label-suite-source.json.
-
-Native Windows installation, credentials, updates and physical printer acceptance remain required before wider deployment. Automated tests are not a security certification.
+Keep printer exports, saved layouts, credentials and real user or device data out of GitHub. Report sensitive issues privately.

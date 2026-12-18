@@ -69,10 +69,12 @@ class PublisherTests(RuntimeFixture,unittest.TestCase):
         client=publish.GitHub('dummy')
         for address in ('http://api.github.com/repos/josedkja/Label_Suite/releases','https://evil.example/repos/josedkja/Label_Suite/releases','https://api.github.com/repos/other/repo/releases'):
             with self.assertRaises(publish.PublishError):client.request('GET',address)
-    def client(self,package,bad_digest=False,existing=False):
+    def client(self,package,bad_digest=False,existing=False,latest=None):
         calls=[];client=publish.GitHub('dummy')
         def response(method,address,payload=None,binary=False):
             calls.append((method,address))
+            if address==publish.BASE+'/releases/latest':
+                return None if latest is None else {'tag_name':latest,'draft':False,'prerelease':False}
             if address==publish.BASE:return {'full_name':publish.REPO,'private':False,'archived':False,'default_branch':'main'}
             if '/git/ref/tags/' in address:return None
             if '/git/ref/heads/' in address:return {'object':{'sha':'a'*40}}
@@ -102,6 +104,13 @@ class PublisherTests(RuntimeFixture,unittest.TestCase):
             package=self.package(Path(folder));client,calls=self.client(package,existing=True)
             with self.assertRaises(publish.PublishError):client.publish(package)
             self.assertFalse(any(method in ('POST','PATCH') for method,_ in calls))
+    def test_not_newer_than_latest_stops_before_any_write(self):
+        with tempfile.TemporaryDirectory() as folder:
+            package=self.package(Path(folder));client,calls=self.client(package,latest='v3.0.17')
+            with self.assertRaisesRegex(publish.PublishError,'must be newer'):
+                client.publish(package)
+            self.assertTrue(all(method=='GET' for method,_ in calls))
+
     def test_changed_package_blocked_before_remote_write(self):
         with tempfile.TemporaryDirectory() as folder:
             package=self.package(Path(folder));package.path.write_bytes(b'changed');client,calls=self.client(package)

@@ -67,3 +67,82 @@ class NativePrinterKit(unittest.TestCase):
             with patch.object(n,'port',return_value=config):
                 self.assertTrue(n.ensure_port(config,False))
                 with self.assertRaises(ValueError):n.ensure_port(dict(config,Queue='other'),True)
+
+class PrinterExportSession(unittest.TestCase):
+    def kit(self):
+        with patch.object(sys,'path',[str(ROOT/'label_suite/printer_kit')]+sys.path):
+            import PrinterKit
+        return PrinterKit
+
+    def test_export_picks_destination_in_operator_and_never_elevates(self):
+        kit=self.kit()
+        window=MagicMock()
+        window.busy=False;window.path=None;window.checked={0}
+        window.rows=[{'name':'Test Queue','version':'1'}]
+        with patch.object(kit,'choose_save',return_value='chosen.zip') as choose, \
+             patch.object(kit,'commit') as commit,patch.object(kit.e,'capture') as capture, \
+             patch.object(kit.e,'bundle') as bundle,patch.object(kit.e,'elevate') as elevate:
+            kit.Window.perform(window,'bundle')
+            choose.assert_called_once()
+            capture.assert_not_called()
+            job=window.run.call_args.args[0]
+            self.assertEqual(job(),'Saved chosen.zip')
+            capture.assert_called_once();bundle.assert_called_once()
+            self.assertEqual(commit.call_args.args[1],'chosen.zip')
+            elevate.assert_not_called()
+
+    def test_cancel_install_does_not_elevate(self):
+        kit=self.kit()
+        window=MagicMock();window.busy=False;window.path='private.zip';window.checked={0}
+        window.rows=[{'name':'Test Queue','state':'Ready'}]
+        with patch.object(kit.mb,'askyesno',return_value=False) as confirm,patch.object(kit.e,'elevate') as elevate:
+            kit.Window.perform(window,'install')
+            self.assertIn('administrator approval',confirm.call_args.args[1])
+            window.run.assert_not_called()
+            elevate.assert_not_called()
+
+    def test_driver_export_atomic_after_copy_error(self):
+        kit=self.kit()
+        window=MagicMock();window.busy=False;window.path=None;window.checked={0}
+        window.rows=[{'name':'Test Queue','version':'1'}]
+        with patch.object(kit,'choose_save',return_value='chosen.zip'),patch.object(kit,'commit') as commit, \
+             patch.object(kit.e,'capture'),patch.object(kit.e,'bundle',side_effect=PermissionError('Cannot read package')):
+            kit.Window.perform(window,'bundle')
+            with self.assertRaises(PermissionError):window.run.call_args.args[0]()
+            commit.assert_not_called()
+
+    def test_current_driver_manifest_required_before_import(self):
+        import json,tempfile
+        kit=self.kit()
+        with tempfile.TemporaryDirectory() as t:
+            root=Path(t); folder=root/'1'/'driver';folder.mkdir(parents=True)
+            (folder/'vendor.inf').write_text('test INF')
+            (folder/'vendor.cat').write_text('test catalog')
+            record=dict(id='1',name='Test Queue',driver='Test Driver',kind='kit2',inf='driver/vendor.inf')
+            path=root/'PrinterKit.json'
+            path.write_text(json.dumps([record]))
+            with self.assertRaisesRegex(ValueError,'complete file manifest'):kit.a.read(root)
+            record['driver_files']=kit.e.package_files(folder)
+            path.write_text(json.dumps([record]))
+            self.assertEqual(kit.a.read(root)[1][0]['inf'],'driver/vendor.inf')
+
+    def test_existing_machine_defaults_are_restored_if_second_write_fails(self):
+        import tempfile
+        kit=self.kit()
+        record=dict(id='1',name='Demo queue',driver='Demo driver',version='1',
+                    port=dict(Name='Demo Port',Protocol=1,HostAddress='printer.example.invalid',PortNumber=9100))
+        queue=dict(name=record['name'],driver=record['driver'],version='1',portname='Demo Port')
+        with tempfile.TemporaryDirectory() as t:
+            root=Path(t);sub=root/'1';sub.mkdir()
+            for flag in ('d','g'):(sub/f'PrintUI-{flag}.dat').write_bytes(b'demo')
+            requested=[]
+            def settings(row,file,flags,restore=False):
+                requested.append((file.name,flags,restore))
+                if restore and file.name=='PrintUI-g.dat':raise RuntimeError('Simulated Windows setting failure')
+            with patch.object(kit.e,'windows',side_effect=[[queue],['Existing queue verified']]),patch.object(kit.e,'ui',side_effect=settings):
+                with self.assertRaisesRegex(RuntimeError,'previous defaults'):
+                    kit.e.apply(root,record,False,lambda *_:None)
+            self.assertEqual(requested,[
+                ('previous-d.dat','d',False),('previous-g.dat','g',False),
+                ('PrintUI-d.dat','d',True),('PrintUI-g.dat','g',True),
+                ('previous-d.dat','d',True),('previous-g.dat','g',True)])

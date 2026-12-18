@@ -19,8 +19,8 @@ Release acceptance is incomplete until these checks are performed on Windows and
 
 ## Integrated tools
 
-- [ ] Use fictional labels and a test printer. Export multiple checked queues. Confirm settings-only export works without a driver prompt.
-- [ ] On a test PC, install one selected queue from a trusted export. Verify the port, driver, label dimensions and orientation. Print a sample and confirm unchecked queues were untouched.
+- [ ] Use fictional labels and a test printer. Export multiple checked queues. Confirm both export actions choose and save a local ZIP in the ordinary operator session without a UAC prompt. If the Driver Store package is not readable, no ZIP is replaced.
+- [ ] On a test PC, install one selected queue from a trusted export, using a separate admin credential at the UAC prompt. Confirm cancel at the selection dialog does not invoke UAC. Verify the port, driver, label dimensions and orientation. Print a sample and confirm unchecked queues were untouched.
 - [ ] Close Printer Kit, update the suite and reopen both tools. Verify saved layouts, printer selections and existing queues.
 - [ ] Check Publisher availability with and without the optional component. Cancel before the final upload and verify no source or release was published.
 

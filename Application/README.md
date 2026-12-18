@@ -42,7 +42,7 @@ Shipping Label, QR Generator and Label Designer also keep their in-category size
 
 ## Printer Kit and Publisher
 
-Open **Settings → Printer Kit** to export checked queues or install from a trusted private export. Driver export and installation request elevation. An export summary describes the files bundled on the source PC. Check the destination PC during installation.
+Open **Settings → Printer Kit** to export checked queues or install from a trusted private export. Exports are saved under your own Windows account. Only installing checked printers requests elevation. An export summary describes the files bundled on the source PC. Check the destination PC during installation.
 
 **Settings → Publisher** appears on installations with the optional Publisher component. Saving settings never publishes a release.
 

@@ -117,11 +117,24 @@ def read(root):
         if any(not isinstance(r.get(k),str) or not r[k] or re.search(r'["\x00-\x1f]',r[k]) for k in ('driver','name')):raise ValueError('Invalid printer name')
         sub=base/r['id']
         if r.get('inf'):
-            file=(sub/r['inf']).resolve()
+            inf=r['inf']
+            if not isinstance(inf,str):raise ValueError('Invalid driver file')
+            file=(sub/inf).resolve()
             if not file.is_relative_to(sub.resolve()) or file.suffix.lower()!='.inf' or not file.is_file():raise ValueError('Invalid driver file')
-        if r.get('driver_files'):
-            from engine import package_files
-            if package_files(sub/'driver')!=r['driver_files']:raise ValueError('Driver integrity check failed: '+r['name'])
+            if f.name=='PrinterKit.json':
+                hashes=r.get('driver_files')
+                if not isinstance(hashes,dict) or not hashes or not inf.startswith('driver/') or inf[7:] not in hashes:
+                    raise ValueError('Bundled drivers require a complete file manifest')
+                if any(not isinstance(v,str) or not re.fullmatch('[0-9a-f]{64}',v) for v in hashes.values()):
+                    raise ValueError('Invalid driver file hash')
+                from engine import package_files
+                if package_files(sub/'driver')!=hashes or not any(n.lower().endswith('.cat') and (sub/'driver'/n).stat().st_size for n in hashes):
+                    raise ValueError('Driver integrity or catalog check failed: '+r['name'])
+            else:
+                # Historical exports can restore preferences but may not stage a driver.
+                r['inf']=''
+        elif r.get('driver_files'):
+            raise ValueError('A driver manifest has no referenced INF')
         if r.get('kind')!='v1':
             r['personal']=bool(r.get('personal') and (sub/'PrintUI-u.dat').exists())
     if not items:raise ValueError('Empty export')

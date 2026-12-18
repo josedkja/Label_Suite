@@ -12,27 +12,22 @@ Main menu lets you switch tasks without restarting.
 ON THE WORKING PC | EXPORT PRINTERS
 1. Check the printers you want by clicking each row. Click again to clear.
    A filter preserves previous checks. Clear resets all of them.
-2. Export with drivers captures your settings, requests UAC, then opens
-   Save As in the administrator window. If you use another administrator
-   account, pick a location accessible to both accounts.
-3. Force driver extraction retries with a read-only copy of the installed
-   Driver Store package when the normal export fails or lacks a catalog.
-   Both driver export modes require an INF and a CAT for every checked
-   printer. A failure leaves any existing destination ZIP untouched.
-   The summary names each package method. Files in the final ZIP are
-   checked by SHA-256 before saving. This does not validate the publisher
-   signature or guarantee the driver will install on a different PC.
-   Settings only skips driver collection and elevation.
-   To isolate a failure, select one printer at a time. Activity appears only in the current window.
+2. Export with drivers opens Save As under your own Windows profile.
+   It copies readable packages from the Windows Driver Store without UAC.
+   Each package requires an INF and catalog. Files are hashed before saving.
+   If a package is unavailable, no ZIP is saved or replaced. Export settings
+   only and obtain the official driver from your IT administrator.
+   Settings only skips driver collection. No elevated export dialog opens.
+   To isolate a failure, select one printer at a time.
 
 ON THE DESTINATION
 1. Copy the kit and the separate export ZIP. Open the kit normally.
 2. Choose Install printers. Leave your printer ZIP compressed.
    Supports a single earlier Snapshot or a zipped 1.6 Deployment directory.
-   Earlier snapshots require matching installed drivers. The snapshot
+   Earlier snapshots and legacy bundles require matching installed drivers. The snapshot
    must include its numbered printer folders. A CSV by itself is insufficient.
 3. Check only the desired rows. Check the media preview and driver status.
-   Select Install checked and review the Windows prompt and queue list.
+   Select Install checked, confirm the queue list, then use the Windows UAC prompt.
    Ready means the matching driver is installed. Driver bundled means
    an INF package is present. Neither guarantees hardware compatibility.
 4. Machine defaults are restored during installation. To copy a saved
@@ -48,8 +43,8 @@ ON THE DESTINATION
 LIMITS AND PRIVACY
 Only standard TCP/IP RAW and LPR queues are installable. Name, port and
 driver conflicts stop that queue. Existing matching settings may be
-overwritten. A failed operation can leave partial changes. There is no
-automatic rollback. PrintUI can silently ignore some private fields.
+overwritten. A failed operation can leave partial changes. Existing defaults are backed up before restore and recovery is attempted if
+preferences fail. A new driver, port or queue may need manual review. PrintUI can silently ignore some private fields.
 Settings-only export depends on the permissions granted by each queue.
 Keep the kit and exports in a trusted location. ZIPs are unencrypted and
 can include SNMP strings, account codes, PINs and private driver settings.

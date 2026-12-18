@@ -12,7 +12,7 @@ from urllib.request import Request,build_opener,HTTPSHandler,HTTPRedirectHandler
 import zipfile
 from label_suite.security import local
 from label_suite.release_policy import validate_files,screen_source
-from label_suite.updates import safe_name,REQUIRED,MAX_TREE,MAX_FILES,MAX_ZIP
+from label_suite.updates import safe_name,version,UpdateError,REQUIRED,MAX_TREE,MAX_FILES,MAX_ZIP
 
 REPO='josedkja/Label_Suite'
 BASE='https://api.github.com/repos/'+REPO
@@ -86,6 +86,16 @@ class GitHub:
         except (OSError,ValueError) as exc:
             if isinstance(exc,PublishError):raise
             raise PublishError('Publishing connection failed. Review GitHub drafts before retrying; no secrets are logged.') from None
+    def check_newer_than_latest(self,number):
+        latest=self.request('GET',BASE+'/releases/latest')
+        if latest is None:return
+        if not isinstance(latest,dict) or latest.get('draft') is not False or latest.get('prerelease') is not False:
+            raise PublishError('Could not verify the current stable release. Nothing was promoted.')
+        try:current=version(latest.get('tag_name'))
+        except UpdateError as exc:raise PublishError('Current stable tag is not a supported version.') from exc
+        if version(number)<=current:
+            raise PublishError('The new release must be newer than the current GitHub Latest version.')
+
     def publish(self,package,notify=lambda text:None,progress=lambda value:None):
         # Re-read and re-hash immediately before uploading to avoid stale selections.
         current=inspect_package(package.path)
@@ -96,6 +106,7 @@ class GitHub:
         existing=self.request('GET',BASE+'/releases/tags/'+tag)
         if existing is not None:raise PublishError('This release/tag already exists. Use a new version; drafts and published assets are never overwritten.')
         if self.request('GET',BASE+'/git/ref/tags/'+tag) is not None:raise PublishError('This version tag already exists. Choose a new version; tags are never overwritten.')
+        self.check_newer_than_latest(package.number)
         from .source_sync import sync
         source_commit=sync(self,package,repository,notify,progress)
         notes=f'Label Suite {package.number}\n\nComplete Windows x64 installer with Python included. Extract all files and run Label_Suite_Installer.cmd. Source code is included under Application in the full installer.\n\nSHA-256: {package.digest}\n\nPer-user setup requests no administrator elevation. Retains settings and inventory.'
@@ -113,6 +124,7 @@ class GitHub:
             time.sleep(1);asset=self.request('GET',BASE+'/releases/assets/'+str(asset['id']))
             if not isinstance(asset,dict):raise PublishError('Uploaded asset verification failed. The release remains a draft.')
         if asset.get('digest')!='sha256:'+package.digest or asset.get('size')!=package.size:raise PublishError('GitHub asset digest/size did not match. The release remains a draft; no update is published.')
+        self.check_newer_than_latest(package.number)
         notify('Publishing the verified stable release…');progress(90)
         published=self.request('PATCH',BASE+'/releases/'+str(identifier),{'draft':False,'prerelease':False,'make_latest':'true'})
         if not isinstance(published,dict) or published.get('draft') is not False:raise PublishError('Publication was not confirmed. Check GitHub before retrying.')

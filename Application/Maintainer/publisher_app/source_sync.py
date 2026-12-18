@@ -73,6 +73,12 @@ Repository version **{number}** · [Published installers and release notes](http
 
 These highlights describe selected changes. A source commit can precede publication of its installer.
 
+## 3.0.56
+
+- Setup shows a larger, undistorted DKJA wordmark near the top and can finish interrupted removal without reinstalling.
+- Printing stops if Windows cannot draw label text. Closing Settings cancels an update before it starts. Support exports retain bounded, redacted diagnostics from older versions.
+- Publisher stops before replacing or deleting repository paths that have changed since the previous source sync.
+
 ## 3.0.55
 
 - Setup waits for verified startup, warns before discarding drafts or downgrading, and keeps the editor available when printer discovery fails. Visitor batches show a total and render in the background. Printer Kit checks readiness and conflicts before writing, and uses the updated protected install helper.
@@ -155,6 +161,47 @@ def sha(value):
     if not isinstance(value,str) or not re.fullmatch('[a-f0-9]{40}',value):raise PublishError('GitHub returned an invalid source object.')
     return value
 
+def git_blob_id(raw):
+    return hashlib.sha1(b'blob '+str(len(raw)).encode()+b'\0'+raw,usedforsecurity=False).hexdigest()
+
+
+def read_blob(client,base,entry,limit):
+    from .publish import PublishError
+    object_id=sha(entry.get('sha'))
+    blob=client.request('GET',base+'/git/blobs/'+object_id)
+    try:
+        if not isinstance(blob,dict) or blob.get('encoding')!='base64':raise ValueError()
+        size=blob.get('size');content=blob.get('content')
+        if type(size) is not int or not 0<=size<=limit or not isinstance(content,str):raise ValueError()
+        raw=base64.b64decode(content.replace('\n',''),validate=True)
+        if len(raw)!=size or git_blob_id(raw)!=object_id:raise ValueError()
+        return raw
+    except (ValueError,TypeError,KeyError):
+        raise PublishError('Repository contents could not be verified. No files were changed.') from None
+
+
+def check_source_conflicts(client,base,existing,previous,desired):
+    """Check every pending overwrite/deletion before creating any remote objects."""
+    from .publish import PublishError
+    conflicts=[]
+    for name in sorted((set(previous)|set(desired))-{MARKER}):
+        entry=existing.get(name);target=desired.get(name)
+        if entry is None:
+            if name in previous and target is not None:conflicts.append(name)
+            continue
+        if entry.get('type')!='blob' or entry.get('mode')!='100644':
+            conflicts.append(name);continue
+        if target is not None and entry.get('sha')==git_blob_id(target):continue
+        if name not in previous:
+            conflicts.append(name);continue
+        raw=read_blob(client,base,entry,4*1024*1024)
+        if hashlib.sha256(raw).hexdigest()!=previous[name]:conflicts.append(name)
+    if conflicts:
+        names=', '.join(n[:160] for n in conflicts[:5])
+        if len(conflicts)>5:names+=f' (and {len(conflicts)-5} more)'
+        raise PublishError('Source conflict: '+names+'. Review the GitHub changes and reconcile them with the release package before retrying. Nothing was published.')
+
+
 def sync(client,package,repository,notify,progress):
     from .publish import PublishError,BASE
     branch=repository.get('default_branch')
@@ -169,19 +216,20 @@ def sync(client,package,repository,notify,progress):
     existing={item['path']:item for item in tree['tree'] if isinstance(item,dict) and isinstance(item.get('path'),str)}
     files=source_files(package);previous={}
     if MARKER in existing:
-        blob=client.request('GET',BASE+'/git/blobs/'+sha(existing[MARKER].get('sha')))
+        if existing[MARKER].get('type')!='blob' or existing[MARKER].get('mode')!='100644':
+            raise PublishError('Publisher source manifest is invalid. Repository files were not changed.')
         try:
-            if not isinstance(blob,dict) or blob.get('encoding')!='base64' or type(blob.get('size')) is not int or blob['size']>1024*1024:raise ValueError()
-            raw=base64.b64decode(blob['content'].replace('\n',''),validate=True)
-            if len(raw)>1024*1024:raise ValueError()
+            raw=read_blob(client,BASE,existing[MARKER],1024*1024)
             marker=json.loads(raw)
             if not isinstance(marker,dict) or marker.get('format')!=1 or not isinstance(marker.get('files'),dict):raise ValueError()
             previous=marker['files']
             if any(not isinstance(n,str) or not managed_path(n) or not isinstance(d,str) or not re.fullmatch('[a-f0-9]{64}',d) for n,d in previous.items()):raise ValueError()
         except (ValueError,TypeError,KeyError):raise PublishError('Publisher source manifest is invalid. Repository files were not changed.') from None
+    notify('Checking for changes made directly on GitHub…')
+    check_source_conflicts(client,BASE,existing,previous,files)
     entries=[];notify('Preparing source code, icons and repository documentation…')
     for index,(name,raw) in enumerate(files.items(),1):
-        digest=hashlib.sha1(b'blob '+str(len(raw)).encode()+b'\0'+raw,usedforsecurity=False).hexdigest()
+        digest=git_blob_id(raw)
         if existing.get(name,{}).get('sha')==digest:continue
         item={'path':name,'mode':'100644','type':'blob'}
         try:item['content']=raw.decode('utf-8')

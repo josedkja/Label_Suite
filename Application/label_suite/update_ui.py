@@ -63,24 +63,44 @@ class UpdatePanel:
         self.worker(lambda:updates.download(self.release,lambda p:self.events.put(('progress',p)),self.cancel),'downloaded')
 
     def handoff(self):
+        if self.closed or self.busy or self.cancel.is_set() or not UpdatePanel.can_start(self):return
+        package=self.package;number=self.release.number
+        self.append('Verifying the package before restarting…')
+        self.worker(lambda:updates.prepare_launch(package,silent=True,number=number),'prepared')
+
+    def can_start(self):
         if getattr(getattr(self.suite,'publisher_panel',None),'busy',False) is True:
-            self.append('Wait for Publisher to finish, then click Update again.');self.apply.configure(state='normal');return
+            self.append('Wait for Publisher to finish, then click Update again.');self.apply.configure(state='normal');return False
         if kit_running(self.suite):
-            self.append('Close Printer Kit, then click Update again.');self.apply.configure(state='normal');return
+            self.append('Close Printer Kit, then click Update again.');self.apply.configure(state='normal');return False
         if self.suite.busy:
-            self.append('Download verified. Finish printing, then click Update.');self.apply.configure(state='normal');return
+            self.append('Download verified. Finish printing, then click Update.');self.apply.configure(state='normal');return False
+        return True
+
+    def commit(self,start):
+        if self.closed or self.cancel.is_set() or not UpdatePanel.can_start(self):return False
         drafts=getattr(self.suite,'has_unsaved_labels',None)
         if callable(drafts) and drafts() is True:
             proceed=messagebox.askyesno('Unsaved label work',
                 'Updating will discard unsaved labels, imported rows and pasted text. To keep your work, choose No, then save or export it in Label Suite. Choose Yes only if you want to discard it and update.',
                 parent=self.parent.winfo_toplevel())
+            if self.closed or self.cancel.is_set():return False
             if not proceed:
                 self.append('Update ready. Save your work and click Update again, or continue working.')
                 self.apply.configure(state='normal')
-                return
+                return False
+        # Closing Settings during verification (or the confirmation dialog)
+        # drops the prepared action. Only the Tk thread can actually start it.
+        if self.closed or self.cancel.is_set() or not UpdatePanel.can_start(self):return False
+        try:start()
+        except OSError as exc:
+            event(self.suite.logs,'update_failed',error=exc)
+            self.append('Could not start the update. Click Update to retry, or use the offline installer.')
+            self.apply.configure(state='normal')
+            return False
         self.suite.updating_kit=True
-        self.append('Verifying the package and starting the update…')
-        self.worker(lambda:updates.launch(self.package,silent=True,number=self.release.number),'launched')
+        self.suite.close()
+        return True
 
     def poll(self):
         if self.closed:return
@@ -95,7 +115,8 @@ class UpdatePanel:
                 self.append(f'Update available: {value.number}' if value else f'You’re up to date — {VERSION}', '#173d6f' if value else '#176b35')
                 self.apply.configure(state='normal' if value else 'disabled')
             elif kind=='downloaded':self.package=value;self.bar['value']=100;self.handoff()
-            elif kind=='launched':self.suite.close();return
+            elif kind=='prepared':
+                if UpdatePanel.commit(self,value) or self.closed:return
             else:
                 self.append(value,'#9a5800');self.apply.configure(state='normal' if self.release else 'disabled')
         self.poll_job=self.parent.after(100,self.poll)

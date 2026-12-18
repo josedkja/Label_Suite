@@ -13,6 +13,8 @@ Files come from the verified package. Application source/tests/docs/icons and th
 
 Only paths recorded by the prior valid Publisher source manifest may be removed as obsolete, and only within the allowed source scope. Unknown repository files, workflows, and runtime directories are never deleted. First-time source synchronization may therefore leave older unknown repository files for manual review. The feature does not claim to clean arbitrary legacy files.
 
+Before writing source, Publisher compares files it would replace or remove with the previous managed hashes. It stops on direct GitHub edits, unexpected deletions, or collisions with previously unmanaged paths. Review the named files and reconcile the changes in source before retrying. If a change should be kept, include it in the new package; otherwise restore the reviewed repository version before publishing.
+
 ## Failure behavior
 A repository requiring pull requests may reject direct source commits; Publisher respects that rule and stops. No alternate branch merge, force-push or permission bypass is attempted. A concurrent commit similarly stops branch updating. Existing release/tag versions are never overwritten.
 

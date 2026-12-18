@@ -207,7 +207,8 @@ def previous():
     return verify_application(root,number),number
 
 
-def launch(package,silent=False,number=None):
+def prepare_launch(package,silent=False,number=None):
+    """Verify in a worker; return a process start for the UI to commit or discard."""
     package=tree(package)
     try:
         if number is None:
@@ -220,4 +221,9 @@ def launch(package,silent=False,number=None):
     entry=local(package/('silent_update.pyw' if silent else 'install.pyw'))
     if silent and not entry.is_file():raise UpdateError('This release does not support automatic installation. Use the offline installer.')
     # A regular per-user process; never runas, ShellExecute or an elevation broker.
-    return subprocess.Popen([str(local(package/'Runtime/pythonw.exe')),'-I','-B',str(entry)],cwd=str(package),creationflags=subprocess.CREATE_NO_WINDOW,close_fds=True)
+    argv=[str(local(package/'Runtime/pythonw.exe')),'-I','-B',str(entry)]
+    return lambda:subprocess.Popen(argv,cwd=str(package),creationflags=subprocess.CREATE_NO_WINDOW,close_fds=True)
+
+
+def launch(package,silent=False,number=None):
+    return prepare_launch(package,silent,number)()

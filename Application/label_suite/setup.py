@@ -5,6 +5,7 @@ from ctypes import wintypes as W
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -185,6 +186,8 @@ def install(root, notify=lambda text:None, progress=lambda value:None, component
     try:
         with setup_lock(api,notify), ExitStack() as shutdown:
             from .updates import version
+            if pending_removal() is not None:
+                raise SetupNeedsAttention('Finish the earlier removal in the offline installer before installing again. No files were replaced.')
             current=installed_version(destination)
             if current and version(current)>version(VERSION) and approved_downgrade!=current:
                 raise SetupNeedsAttention('A newer Label Suite version is installed. Use the matching installer, or deliberately confirm a downgrade in offline setup. Nothing was changed.')
@@ -318,43 +321,77 @@ def removal_command(cmd):
     return subprocess.list2cmdline([str(local(cmd))])+' /d /s /v:off /q /c '+chr(34)*2+'%LS_HELPER_SCRIPT%'+chr(34)*2
 
 
+def read_instance(path):
+    with local(path).open('rb') as stream:value=stream.read(64).strip()
+    if not re.fullmatch(rb'[0-9a-f]{32}',value):raise ValueError('Installation marker is not valid.')
+    return value.decode('ascii')
+
+
+def pending_removal():
+    try:return read_instance(data_path('PendingRemoval.id'))
+    except FileNotFoundError:return None
+
+
 def removal_instance(root):
-    value=local(local(root)/'INSTALL-ID').read_text(encoding='ascii').strip()
-    if len(value)!=32:raise ValueError('Installation marker is not valid.')
-    uuid.UUID(value)
-    return value
+    root=local(root)
+    pending=pending_removal()
+    if not root.exists() and pending is not None:return pending
+    current=read_instance(root/'INSTALL-ID')
+    if pending is not None and pending!=current:
+        raise ValueError('The installation changed during removal.')
+    return current
+
+
+def retry_removal_step(job):
+    # The parent uninstaller can retain a DLL briefly. Keep the setup lock.
+    for attempt in range(30):
+        try:return job()
+        except OSError:
+            if attempt==29:raise
+            time.sleep(0.25)
 
 
 def remove_installation(root,instance,notify=lambda text:None,progress=lambda value:None):
-    """Remove only the confirmed per-user instance; leave the shared helper untouched."""
+    """Remove only the confirmed per-user instance; resume interrupted cleanup."""
     root=local(root);api=API();log=data_path('Diagnostics')
     try:
         if root!=local(known('data')/'Programs'/'DKJA'/'Label Suite'):raise ValueError('Unexpected cleanup target.')
         with setup_lock(api,notify):
-            if not root.exists() or local(root/'INSTALL-ID').read_text(encoding='ascii').strip()!=instance:
+            try:current=removal_instance(root)
+            except FileNotFoundError:current=None
+            if current!=instance:
                 raise ValueError('Installation changed during removal handoff; no files removed.')
+            journal=data_path('PendingRemoval.id')
+            parked=local(root.with_name(root.name+'.removing-'+instance))
             event(log,'uninstall_begin');progress(15)
-            with closed_application(api,root,notify):
-                from .saved_layouts import preserve
-                notify('Retaining saved layouts with user data…');preserve(root,data_path('RetainedLayouts'))
-                notify('Removing application and private runtime…');progress(35)
-                # Parent uninstaller can retain a DLL briefly. Retry while keeping both locks.
-                import time
-                for attempt in range(30):
-                    try:tree(root);shutil.rmtree(root);break
-                    except OSError:
-                        if attempt==29:raise
-                        time.sleep(0.25)
+            try:
+                if root.exists():
+                    if parked.exists():raise ValueError('An unexpected removal folder already exists.')
+                    with closed_application(api,root,notify):
+                        from .saved_layouts import preserve
+                        notify('Retaining saved layouts with user data…');preserve(root,data_path('RetainedLayouts'))
+                        # Journal before detaching the tree, so cleanup is retryable
+                        # even if deletion removed INSTALL-ID before hitting a lock.
+                        tree(root);atomic_bytes(journal,instance.encode('ascii'))
+                        notify('Detaching application and private runtime…');progress(35)
+                        retry_removal_step(lambda:root.rename(parked))
+                if parked.exists():
+                    notify('Removing application and private runtime…')
+                    tree(parked)
+                    retry_removal_step(lambda:shutil.rmtree(parked) if parked.exists() else None)
                 notify('Removing shortcuts and Installed Apps registration…');progress(80)
                 for kind in ('desktop','programs'):
-                    try:
-                        folder=known(kind)
-                        if kind=='programs':folder=local(folder/'DKJA')
-                        for name in ('Label Suite.lnk','Label Suite Publisher.lnk','DKJA Label Suite.lnk','Uninstall Label Suite.lnk'):
-                            path=local(folder/name)
-                            if path.exists():path.unlink()
-                    except (OSError,ValueError):event(log,'install_phase',phase=30)
-                registry_restore(None);event(log,'uninstall_done')
+                    folder=known(kind)
+                    if kind=='programs':folder=local(folder/'DKJA')
+                    for name in ('Label Suite.lnk','Label Suite Publisher.lnk','DKJA Label Suite.lnk','Uninstall Label Suite.lnk'):
+                        local(folder/name).unlink(missing_ok=True)
+                registry_restore(None)
+                journal.unlink()
+            except (OSError,ValueError):
+                if pending_removal()==instance:
+                    raise SetupNeedsAttention('Removal did not finish. Close other setup windows and choose Finish removal to retry. Saved data was retained.') from None
+                raise
+            event(log,'uninstall_done')
         notify('Settings and print inventory retained.');progress(100)
     except (OSError,ValueError) as exc:
         event(log,'install_failed',error=exc)
@@ -369,8 +406,18 @@ def cleanup(root,instance,helper):
     ui=ProgressWindow('Remove Label Suite')
     def operation(notify,progress):
         remove_installation(root,instance,notify,progress)
+    from tkinter import ttk
+    def start():
+        ui.start(operation,'Label Suite has been removed. Saved user data was retained.')
+    retry=ttk.Button(ui.options,text='Finish removal',command=start)
+    retry.pack(side='left')
+    def refresh():
+        try:enabled=pending_removal()==instance and removal_instance(root)==instance
+        except (OSError,ValueError):enabled=False
+        retry.configure(state='normal' if enabled else 'disabled')
+    ui.finished=refresh
     try:
-        ui.start(operation,'Label Suite has been removed. Saved user data was retained.');ui.run()
+        start();ui.run()
     finally:
         # Native bridge deletes only this unique helper cache after its interpreter exits.
         script=local(helper/'remove-helper.cmd')

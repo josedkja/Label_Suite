@@ -255,10 +255,12 @@ class Surface:
             old=self.api.SelectObject(self.dc,font)
             try:
                 measured=RECT(0,0,w,0)
-                self.api.DrawTextW(self.dc,text,-1,C.byref(measured),flags|0x400)
+                if not self.api.DrawTextW(self.dc,text,-1,C.byref(measured),flags|0x400):
+                    raise WindowsError("Windows could not measure the label text.")
                 if measured.right<=w and measured.bottom<=h:
                     top=y if valign=='top' else y+h-measured.bottom if valign=='bottom' else y+(h-measured.bottom)//2
-                    self.api.DrawTextW(self.dc,text,-1,C.byref(RECT(x,top,x+w,y+h)),flags)
+                    if not self.api.DrawTextW(self.dc,text,-1,C.byref(RECT(x,top,x+w,y+h)),flags):
+                        raise WindowsError("Windows could not render the label text.")
                     return
             finally:self.api.SelectObject(self.dc,old);self.api.DeleteObject(font)
         raise ValueError('Text cannot fit legibly on this label. Shorten it.')

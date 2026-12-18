@@ -182,6 +182,16 @@ class Persistence(unittest.TestCase):
     def test_diagnostic_export_rejects_unexpected_string(self):
         logs=self.root/'Diagnostics';logs.mkdir();(logs/'events-test.jsonl').write_text(json.dumps({'time':'2026-11-30T00:00:00+00:00','version':'3.0.5','event':'startup','phase':0,'error_type':'PrivatePerson'})+'\n')
         out=self.root/'support.json';export_diagnostics(logs,out);self.assertEqual(json.loads(out.read_text()),[])
+    def test_diagnostics_preserve_previous_version_using_redacted_fields(self):
+        logs=self.root/'Diagnostics';logs.mkdir()
+        sample={'time':'2026-11-30T00:00:00+00:00','version':'3.0.1','event':'print_failed','phase':2,'details':'Example private label text'}
+        rows=[sample,dict(sample,version='3.0.01'),dict(sample,event=[])]
+        (logs/'events-20261130.jsonl').write_text(''.join(json.dumps(row)+'\n' for row in rows))
+        event(logs,'startup')
+        out=self.root/'support.json';export_diagnostics(logs,out);result=json.loads(out.read_text())
+        self.assertEqual([item['event'] for item in result],['print_failed','startup'])
+        self.assertEqual(result[0]['version'],'3.0.1')
+        self.assertNotIn('details',result[0]);self.assertNotIn('Example private',out.read_text())
     def test_inventory_is_literal_not_csv(self):
         path=self.root/'DocuCam.jsonl';inventory_append(path,'=1+1','@SUM(1,1)',2,'Example queue')
         obj=json.loads(path.read_text());self.assertEqual(obj['serial'],'=1+1');self.assertEqual(obj['location'],'@SUM(1,1)');self.assertEqual(path.suffix,'.jsonl')

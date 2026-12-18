@@ -3,6 +3,8 @@ import ctypes
 import json
 import ntpath
 import os
+import re
+from collections import deque
 from pathlib import Path
 import stat
 import tempfile
@@ -243,24 +245,25 @@ def jsonl_tail(path,max_bytes=2*1024*1024,max_line=16384):
 
 
 def export_diagnostics(directory, target):
-    records = []
+    records=deque(maxlen=5000)
     for f in sorted(local(directory).glob('events-*.jsonl'))[-32:]:
-        for o in jsonl_tail(f):
-            if o.get('event') not in EVENTS:continue
-            record={k:o[k] for k in ('time','version','event','phase','error_type','os_error') if k in o and isinstance(o[k],(str,int))}
-            if isinstance(o.get('metrics'),dict):record['metrics']={k:v for k,v in o['metrics'].items() if k in PRINT_METRICS and type(v) is int}
+        for row in jsonl_tail(f):
+            code=row.get('event');number=row.get('version');phase=row.get('phase')
+            if not isinstance(code,str) or code not in EVENTS or type(phase) is not int:continue
+            if not isinstance(number,str) or not re.fullmatch(r'(?:0|[1-9][0-9]{0,3})(?:\.(?:0|[1-9][0-9]{0,3})){2}',number):continue
+            kind=row.get('error_type');os_error=row.get('os_error')
+            if 'error_type' in row and kind not in ('InputError','OSError','RuntimeError'):continue
+            if 'os_error' in row and type(os_error) is not int:continue
+            try: stamp=datetime.fromisoformat(row['time']).isoformat()
+            except (ValueError,KeyError,TypeError):continue
+            record={'time':stamp,'version':number,'event':code,'phase':phase}
+            if 'error_type' in row:record['error_type']=kind
+            if 'os_error' in row:record['os_error']=os_error
+            if isinstance(row.get('metrics'),dict):
+                record['metrics']={k:v for k,v in row['metrics'].items() if k in PRINT_METRICS and type(v) is int}
             records.append(record)
-            if len(records)>5000:del records[:len(records)-5000]
-    # Reconstruct from safe, allowlisted fields; reject manually inserted strings.
-    safe=[]
-    for o in records:
-        if o.get('version') != VERSION or not isinstance(o.get('phase'),int):continue
-        if any(k in o and (not isinstance(o[k],int)) for k in ('os_error',)):continue
-        if 'error_type' in o and o['error_type'] not in ('InputError','OSError','RuntimeError'):continue
-        try: o['time']=datetime.fromisoformat(o['time']).isoformat()
-        except (ValueError,KeyError,TypeError):continue
-        safe.append(o)
-    atomic_bytes(target, json.dumps(safe,indent=2).encode('utf-8'))
+    atomic_bytes(target, json.dumps(list(records),indent=2).encode('utf-8'))
+
 
 def inventory_append(path, serial, location, copies, printer):
     """Deliberate local operational data, never a diagnostic export or CSV formula."""

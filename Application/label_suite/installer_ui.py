@@ -25,7 +25,7 @@ def setup_logo(parent,package):
     try:
         api=API()
         source=api.load_image(local(package/'Media'/'DKJA-Logo.jpg'))
-        target=scaled(api,source,168,36)
+        target=scaled(api,source,204,43)
         return tk.PhotoImage(master=parent,data=target.ppm(),format='PPM')
     except (OSError,ValueError,tk.TclError):
         return None
@@ -43,7 +43,7 @@ class ProgressWindow:
         style.configure('TFrame',background='#f3f6fa');style.configure('TLabel',background='#f3f6fa',font=('Segoe UI',10))
         style.configure('TButton',font=('Segoe UI',10),padding=(14,8),background='white',foreground='#173b63',borderwidth=1,relief='solid',bordercolor='#cbd5e1',lightcolor='#cbd5e1',darkcolor='#cbd5e1')
         style.map('TButton',bordercolor=[('disabled','#e2e8f0'),('active','#bac9da')],lightcolor=[('disabled','#e2e8f0'),('active','#bac9da')],darkcolor=[('disabled','#e2e8f0'),('active','#bac9da')],background=[('active','#eaf1fa')])
-        frame=ttk.Frame(self.root,padding=(18,12,18,16) if compact else 22);frame.pack(fill='both',expand=True)
+        frame=ttk.Frame(self.root,padding=(18,7,18,16) if compact else 22);frame.pack(fill='both',expand=True)
         self.header=header=ttk.Frame(frame);header.pack(fill='x')
         header.columnconfigure(0,weight=1)
         ttk.Label(header,text='Label Suite',font=('Segoe UI',22,'bold'),foreground='#173b63').grid(row=0,column=0,sticky='w')
@@ -156,25 +156,28 @@ def can_run_suite(destination):
 
 
 def main(package):
-    from .setup import install,prepare_working_directory,removal_instance,remove_installation,installed_version
+    from .setup import install,prepare_working_directory,removal_instance,remove_installation,installed_version,pending_removal
     from .updates import version
     destination=local(known('data')/'Programs'/'DKJA'/'Label Suite')
     prepare_working_directory(package,destination)
     ui=ProgressWindow(compact=True)
     ttk.Label(ui.header,text='Printer Kit and Publisher are included in Label Suite Settings.',
-              wraplength=380).grid(row=2,column=0,sticky='w',pady=(0,6))
+              wraplength=350).grid(row=2,column=0,sticky='w',pady=(0,6))
     ui.brand_photo=setup_logo(ui.header,package)
     if ui.brand_photo is not None:
-        ttk.Label(ui.header,image=ui.brand_photo).grid(row=0,column=1,rowspan=3,sticky='s',padx=(14,0),pady=(0,5))
+        ttk.Label(ui.header,image=ui.brand_photo).grid(row=0,column=1,rowspan=3,sticky='ne',padx=(14,0),pady=(0,4))
     controls=ttk.Frame(ui.options);controls.pack(fill='x')
     buttons={}
 
     def refresh_actions():
         registered=(destination/'INSTALL-ID').is_file()
         label='Repair/Update' if registered else 'Repair installation' if destination.exists() else 'Install'
-        buttons['apply'].configure(text=label,state='normal')
-        buttons['remove'].configure(state='normal' if registered else 'disabled')
-        buttons['run'].configure(state='normal' if can_run_suite(destination) else 'disabled')
+        try:pending=pending_removal() is not None
+        except (OSError,ValueError):pending=True
+        buttons['apply'].configure(text=label,state='disabled' if pending else 'normal')
+        buttons['remove'].configure(text='Finish removal' if pending else 'Remove',state='normal' if registered or pending else 'disabled')
+        buttons['run'].configure(state='normal' if not pending and can_run_suite(destination) else 'disabled')
+        return pending
 
     def apply():
         if ui.busy:return
@@ -217,7 +220,7 @@ def main(package):
     buttons['run'].grid(row=3,column=1,sticky='ew',padx=(14,0))
     ui.action_controls=list(buttons.values())
     ui.finished=refresh_actions
-    refresh_actions()
+    pending=refresh_actions()
     ui.status.set('Setup works in this Windows account. No administrator approval or publishing is requested.')
-    ui.set_result('Choose Install or Repair/Update. The progress and result stay in this window.')
+    ui.set_result('An earlier removal did not finish. Choose Finish removal to continue.' if pending else 'Choose Install or Repair/Update. The progress and result stay in this window.')
     ui.run()

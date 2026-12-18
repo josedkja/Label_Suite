@@ -1,6 +1,6 @@
 # Release history
 
-Repository version **3.0.55** · [Published installers and release notes](https://github.com/josedkja/Label_Suite/releases)
+Repository version **3.0.56** · [Published installers and release notes](https://github.com/josedkja/Label_Suite/releases)
 
 These highlights describe selected changes. A source commit can precede publication of its installer.
 

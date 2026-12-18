@@ -70,12 +70,15 @@ class SilentUpdateTests(unittest.TestCase):
             self.assertIn('Windows code 32',text);self.assertIn('Releasing installation folder',text);self.assertNotIn('private-path',text)
             self.assertEqual(ui.outcome.configure.call_args.kwargs['text'],'Failed');ui.dismiss.assert_not_called()
 
-    def test_handoff_waits_for_printing_then_launches_without_shell(self):
-        window=Mock();window.closed=False;window.suite.busy=True
+    def test_handoff_waits_for_printing_before_preparation(self):
+        window=Mock();window.closed=False;window.busy=False;window.cancel.is_set.return_value=False;window.suite.busy=True
         UpdatePanel.handoff(window);window.worker.assert_not_called()
         window.suite.busy=False;window.package=Path('package');window.release.number='9.0.0'
         UpdatePanel.handoff(window)
-        with patch.object(updates,'launch') as launch:window.worker.call_args.args[0]();launch.assert_called_once_with(Path('package'),silent=True,number='9.0.0')
+        with patch.object(updates,'prepare_launch') as prepare:
+            self.assertIs(window.worker.call_args.args[0](),prepare.return_value)
+            prepare.assert_called_once_with(Path('package'),silent=True,number='9.0.0')
+            prepare.return_value.assert_not_called()
         window.suite.close.assert_not_called()
 
 

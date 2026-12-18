@@ -60,7 +60,7 @@ class SettingsPublisherVisibility(unittest.TestCase):
     def test_update_waits_for_publisher(self):
         from label_suite.update_ui import UpdatePanel
         from unittest.mock import MagicMock
-        panel=MagicMock()
+        panel=MagicMock();panel.closed=False;panel.busy=False;panel.cancel.is_set.return_value=False
         panel.suite.publisher_panel.busy=True
         UpdatePanel.handoff(panel)
         panel.worker.assert_not_called()

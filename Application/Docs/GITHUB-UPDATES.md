@@ -6,6 +6,8 @@ Only newer published stable releases with the full Windows ZIP, expected asset U
 
 Update and restart downloads/verifies, closes the installed suite, applies per-user transactional setup with visible progress, and reopens it. Setup waits for the verified new instance before reporting success. Saved settings and inventory remain; if setup detects a draft it asks before discarding any unsaved label work. Restart failures remain visible. Close older installer/update windows if setup reports lock contention. No elevation is requested.
 
+Closing Settings before the update process starts cancels the pending launch. Reopen Updates to retry. If an uninstall is interrupted after files begin moving, rerun the extracted installer and choose **Finish removal** before reinstalling. Support exports retain bounded, redacted events from this and earlier versions.
+
 ## Temporary recovery and success cleanup
 
 The installer marks a pending transaction before replacement. A verified snapshot and atomic deployment rollback protect against failure. A pending or failed installation prevents old recovery deletion. A successful installation receives a new installation ID; the new app must start and verify its installed file manifest before acknowledging that ID. Only then are managed recovery copies, completed update caches and verified .previous version folders eligible for deletion.
@@ -14,7 +16,7 @@ Deletion checks leases, native runtime use and the setup lock. Newer/uncompleted
 
 Legacy .log files in the application's old Logs folder are deleted. Current Diagnostics event JSONL files remain bounded and redacted; new Docu Cam records keep serial, time and copy count locally. Existing records are left untouched.
 
-Automatic rollback/recovery remains available when installation fails. There is no permanent Restore previous version button after successful verification; use a trusted offline installer if a later downgrade is deliberately needed.
+Temporary recovery copies live in `%LOCALAPPDATA%\DKJALabelSuite\Recovery` when retained. Automatic rollback/recovery remains available when installation fails. There is no permanent Restore previous version button after successful verification; use a trusted offline installer if a later downgrade is deliberately needed.
 
 ## Trust and Publisher
 

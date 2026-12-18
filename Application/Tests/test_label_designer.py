@@ -135,6 +135,17 @@ class RenderingAndClipboard(unittest.TestCase):
         for align,valign,top,flags in [('left','top',20,0),('center','middle',50,1),('right','bottom',80,2)]:
             Surface.text(surface,'A&B',10,20,100,80,20,align=align,valign=valign,wrap=True,smooth=False,fit=False)
             self.assertEqual(draws[-1][:2],('A&B',top));self.assertEqual(draws[-1][2]&3,flags);self.assertTrue(draws[-1][2]&0x800);self.assertEqual(fonts[-1][11],3)
+    def test_windows_text_readiness_stops_on_measure_or_draw_failure(self):
+        for results,message,count in (([0],'measure',1),([20,0],'render',2)):
+            with self.subTest(message=message):
+                api=Mock();api.DrawTextW.side_effect=results
+                surface=object.__new__(Surface);surface.api=api;surface.dc=1
+                with self.assertRaisesRegex(OSError,message):
+                    surface.text('Sample',0,0,100,100,fit=False)
+                self.assertEqual(api.DrawTextW.call_count,count)
+                api.DeleteObject.assert_called_once()
+                self.assertEqual(api.SelectObject.call_count,2)
+
     def test_clipboard_text_size_is_checked_before_lock_or_read(self):
         api=SimpleNamespace(check=lambda value:value,OpenClipboard=lambda owner:1,CloseClipboard=Mock(),IsClipboardFormatAvailable=lambda fmt:1,GetClipboardData=lambda fmt:1,GlobalSize=lambda h:1_000_000,GlobalLock=Mock())
         with patch('ctypes.string_at') as read,self.assertRaises(ValueError):API.paste_text(api)

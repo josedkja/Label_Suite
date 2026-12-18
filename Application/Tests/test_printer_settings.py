@@ -23,7 +23,7 @@ class PrinterSettings(unittest.TestCase):
 
     def test_wait_for_kit(self):
         from label_suite.update_ui import UpdatePanel
-        ui=MagicMock()
+        ui=MagicMock();ui.closed=False;ui.busy=False;ui.cancel.is_set.return_value=False
         ui.suite.printer_kit_process.poll.return_value=None
         UpdatePanel.handoff(ui)
         ui.worker.assert_not_called()

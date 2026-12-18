@@ -45,7 +45,7 @@ class InstallerActions(unittest.TestCase):
             root=folder/'Programs'/'DKJA'/'Label Suite'
             root.mkdir(parents=True)
             (root/'INSTALL-ID').write_text('b'*32)
-            with patch.object(setup,'known',return_value=folder),patch.object(setup,'data_path',return_value=folder), \
+            with patch.object(setup,'known',return_value=folder),patch.object(setup,'data_path',side_effect=lambda name:folder/'Data'/name), \
                  patch.object(setup,'event'),patch.object(setup,'API') as api, \
                  patch.object(setup,'setup_lock',return_value=nullcontext()),patch.object(setup,'closed_application') as close:
                 with self.assertRaisesRegex(ValueError,'changed during removal'):
@@ -54,6 +54,39 @@ class InstallerActions(unittest.TestCase):
                 api.return_value.shutdown.assert_called_once()
                 self.assertTrue(root.exists())
 
+    def test_interrupted_registry_cleanup_resumes_without_reinstalling(self):
+        from contextlib import nullcontext
+        from tempfile import TemporaryDirectory
+        from label_suite import setup
+        with TemporaryDirectory() as t:
+            folder=Path(t);root=folder/'Programs'/'DKJA'/'Label Suite';root.mkdir(parents=True)
+            data=folder/'Data';data.mkdir();(data/'Settings.json').write_text('{}')
+            instance='a'*32;(root/'INSTALL-ID').write_text(instance)
+            with patch.object(setup,'known',return_value=folder),patch.object(setup,'data_path',side_effect=lambda name:data/name), \
+                 patch.object(setup,'event'),patch.object(setup,'API'),patch.object(setup,'setup_lock',return_value=nullcontext()), \
+                 patch.object(setup,'closed_application',return_value=nullcontext()) as close, \
+                 patch.object(setup,'registry_restore',side_effect=[PermissionError(),None]) as restore:
+                with self.assertRaisesRegex(SetupNeedsAttention,'Finish removal'):setup.remove_installation(root,instance)
+                self.assertFalse(root.exists())
+                self.assertEqual(setup.removal_instance(root),instance)
+                setup.remove_installation(root,instance)
+                self.assertIsNone(setup.pending_removal())
+                close.assert_called_once();self.assertEqual(restore.call_count,2)
+                self.assertTrue((data/'Settings.json').exists())
+
+    def test_pending_removal_does_not_clean_registration_for_new_install(self):
+        from contextlib import nullcontext
+        from tempfile import TemporaryDirectory
+        from label_suite import setup
+        with TemporaryDirectory() as t:
+            folder=Path(t);root=folder/'Programs'/'DKJA'/'Label Suite';root.mkdir(parents=True)
+            (folder/'PendingRemoval.id').write_text('a'*32);(root/'INSTALL-ID').write_text('b'*32)
+            with patch.object(setup,'known',return_value=folder),patch.object(setup,'data_path',side_effect=lambda name:folder/name), \
+                 patch.object(setup,'event'),patch.object(setup,'API'),patch.object(setup,'setup_lock',return_value=nullcontext()), \
+                 patch.object(setup,'registry_restore') as restore:
+                with self.assertRaisesRegex(ValueError,'changed during removal'):setup.remove_installation(root,'a'*32)
+                restore.assert_not_called();self.assertTrue(root.is_dir())
+
     def test_header_uses_existing_dkja_wordmark(self):
         from label_suite import installer_ui
         api=Mock()
@@ -61,7 +94,7 @@ class InstallerActions(unittest.TestCase):
             logo=installer_ui.setup_logo(Mock(),Path(__file__).absolute().parents[1])
             self.assertIs(logo,image.return_value)
             self.assertEqual(api.load_image.call_args.args[0].name,'DKJA-Logo.jpg')
-            self.assertEqual(scaled.call_args.args[2:],(168,36))
+            self.assertEqual(scaled.call_args.args[2:],(204,43))
             api.shutdown.assert_called_once()
 
     def test_failed_wordmark_load_does_not_prevent_setup(self):

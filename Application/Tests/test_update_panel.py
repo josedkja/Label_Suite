@@ -26,19 +26,20 @@ class PanelTests(unittest.TestCase):
         self.assertEqual(ui.append.call_args.args[0],'Network unavailable');ui.apply.configure.assert_called_with(state='disabled')
     def test_closed_panel_cancels_download_and_does_not_reopen(self):
         ui=self.panel();event=SimpleNamespace(widget=ui.parent);UpdatePanel.destroyed(ui,event)
-        self.assertTrue(ui.closed);self.assertTrue(ui.cancel.is_set());ui.events.put(('launched',object()));UpdatePanel.poll(ui);ui.suite.close.assert_not_called()
+        self.assertTrue(ui.closed);self.assertTrue(ui.cancel.is_set());start=Mock();ui.events.put(('prepared',start));UpdatePanel.poll(ui);start.assert_not_called();ui.suite.close.assert_not_called()
     def test_verified_package_handoff_finishes_before_closing(self):
         ui=self.panel();ui.package=Path('package');ui.release=SimpleNamespace(number='9.0.0')
-        UpdatePanel.handoff(ui);self.assertEqual(ui.worker.call_args.args[1],'launched');ui.suite.close.assert_not_called()
-        ui.events.put(('launched',object()));UpdatePanel.poll(ui);ui.suite.close.assert_called_once();ui.parent.after.assert_not_called()
+        UpdatePanel.handoff(ui);self.assertEqual(ui.worker.call_args.args[1],'prepared');ui.suite.close.assert_not_called()
+        start=Mock();ui.events.put(('prepared',start));UpdatePanel.poll(ui);start.assert_called_once();ui.suite.close.assert_called_once();ui.parent.after.assert_not_called()
 
 
     def test_draft_prompt_cancel_keeps_download_without_launching(self):
         ui=self.panel();ui.package=Path('package');ui.release=SimpleNamespace(number='9.0.0')
         ui.suite.has_unsaved_labels=Mock(return_value=True)
+        start=Mock();ui.events.put(('prepared',start))
         with patch('label_suite.update_ui.messagebox.askyesno',return_value=False):
-            UpdatePanel.handoff(ui)
-        ui.worker.assert_not_called()
+            UpdatePanel.poll(ui)
+        start.assert_not_called()
         self.assertEqual(ui.package,Path('package'))
 
 
@@ -47,4 +48,20 @@ class PanelTests(unittest.TestCase):
         UpdatePanel.on_open(ui)
         self.assertEqual(ui.package,Path('verified'))
         ui.worker.assert_not_called()
+        ui.apply.configure.assert_called_with(state='normal')
+
+    def test_new_draft_prompt_can_close_settings_without_launching(self):
+        ui=self.panel();ui.suite.has_unsaved_labels=Mock(return_value=True)
+        start=Mock();ui.events.put(('prepared',start))
+        def close(*args,**kwargs):
+            UpdatePanel.destroyed(ui,SimpleNamespace(widget=ui.parent))
+            return True
+        with patch('label_suite.update_ui.messagebox.askyesno',side_effect=close):UpdatePanel.poll(ui)
+        start.assert_not_called();ui.suite.close.assert_not_called()
+
+    def test_update_does_not_start_if_printing_began_during_verification(self):
+        ui=self.panel();ui.suite.busy=True
+        start=Mock();ui.events.put(('prepared',start))
+        UpdatePanel.poll(ui)
+        start.assert_not_called();ui.suite.close.assert_not_called()
         ui.apply.configure.assert_called_with(state='normal')
